@@ -10,11 +10,12 @@ permissions:
 
 env:
   PYTHON_VERSION: "3.13"
+  RUNNER: &runner ubuntu-24.04
 
 jobs:
   lint:
     name: Lint
-    runs-on: ubuntu-latest
+    runs-on: *runner
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -29,7 +30,7 @@ jobs:
 
   format:
     name: Format check
-    runs-on: ubuntu-latest
+    runs-on: *runner
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -44,7 +45,7 @@ jobs:
 
   typecheck:
     name: Type check
-    runs-on: ubuntu-latest
+    runs-on: *runner
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -59,7 +60,7 @@ jobs:
 
   unit-tests:
     name: Unit tests and coverage
-    runs-on: ubuntu-latest
+    runs-on: *runner
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -74,7 +75,7 @@ jobs:
 
   integration:
     name: Integration tests (WireMock)
-    runs-on: ubuntu-latest
+    runs-on: *runner
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -87,7 +88,7 @@ jobs:
 
   image:
     name: Build image and run contract suite
-    runs-on: ubuntu-latest
+    runs-on: *runner
     needs: [lint, format, typecheck, unit-tests, integration]
     timeout-minutes: 20
     permissions:
