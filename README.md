@@ -124,7 +124,7 @@ rules:
 ## Python Service (migration in progress)
 
 A Python port lives in [`python/`](python/) and runs beside the C# service until cutover
-(see [the migration plan](docs/migration-plan.md)). Production still runs the C# build.
+(see [the migration plan](https://linear.app/huginn-and-muninn/document/python-migration-plan-and-cutover-gates-885f018b369c)). Production still runs the C# build.
 
 Prerequisites: [uv](https://docs.astral.sh/uv/) (`brew install uv`) and Docker for integration tests.
 
@@ -152,7 +152,7 @@ publishes `ghcr.io/<owner>/email-labeler:sha-<commit>`.
 ## Engineering Documentation
 
 - [Current C# behavior and parity inventory](docs/current-behavior.md)
-- [Python migration and cutover plan](docs/migration-plan.md)
+- [Python migration and cutover plan](https://linear.app/huginn-and-muninn/document/python-migration-plan-and-cutover-gates-885f018b369c) (Linear)
 - [Domain glossary](GLOSSARY.md)
 - [Service setup guides](docs/guides/) (see [Setup guides](#setup-guides))
 - [Architecture decisions and runbooks](https://linear.app/huginn-and-muninn/project/email-labler-590507632b34) (Linear project documents)

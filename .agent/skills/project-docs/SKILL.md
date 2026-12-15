@@ -18,7 +18,6 @@ Ask two questions:
 - `README.md`: what the service is, commands, env vars, config format, how to run and test
 - `GLOSSARY.md`: domain language used in code and reviews
 - `docs/current-behavior.md`: parity inventory, which tests depend on
-- `docs/migration-plan.md`: phases and cutover gates
 - `docs/guides/`: setup and how-to guides for services the app uses (see below)
 - `.github/workflows/README.md`: CI/CD secrets and deploy flow
 - Code comments, docstrings, `CLAUDE.md`, the `Taskfile.yml` descriptions
@@ -26,6 +25,7 @@ Ask two questions:
 **No to both → Linear project document.** For example:
 - Architecture Decision Records (ADRs)
 - Runbooks and incident notes
+- Plans, phases and rollout or cutover gates (e.g. the Python migration plan)
 - Design proposals, research, spikes, comparisons, meeting notes
 
 If unsure about a non-guide doc, prefer Linear and link it from the repo.
@@ -107,6 +107,7 @@ Setup guides in `docs/guides/` (listed in the README's "Setup guides" table; kee
 `.github/workflows/README.md` keeps the list of deploy secrets; guides link to it rather than repeat it. `task setup:gmail` only points at the guides.
 
 Linear documents:
+- Python migration plan and cutover gates
 
 - ADR-0001: Process mailbox history durably in one active replica
 - ADR-0002: Build the Python service on FastAPI, uv, and a thin Gmail REST adapter
