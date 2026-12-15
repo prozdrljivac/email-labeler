@@ -12,23 +12,22 @@ A self-hosted Gmail webhook service that automatically labels and archives incom
 ## Quick Start
 
 1. Clone the repository
-2. Copy `.env.example` to `.env` and fill in your credentials (see Environment Variables below)
-3. Edit `config.yaml` with your labeling rules
-4. Run `task dev` to start the full local environment (Docker + ngrok)
-5. Copy the ngrok HTTPS URL and configure `https://<YOUR-URL>/labler` as your Pub/Sub push endpoint
+2. Set up Gmail API access and Pub/Sub: [docs/guides/gmail-oauth.md](docs/guides/gmail-oauth.md), then [docs/guides/pubsub.md](docs/guides/pubsub.md)
+3. Copy `.env.example` to `.env` and fill in the values those guides produce (see Environment Variables below)
+4. Copy `config.example.yaml` to `config.yaml` and edit your labeling rules
+5. Run the app and expose it with ngrok: [docs/guides/local-development.md](docs/guides/local-development.md)
 
-Run `task setup:gmail` for a step-by-step setup guide.
+### Setup guides
 
-### Gmail OAuth Token Setup
+| Guide | Covers |
+| --- | --- |
+| [Gmail OAuth](docs/guides/gmail-oauth.md) | GCP project, consent screen (must be **In production**), OAuth client, minting and re-minting `GMAIL_REFRESH_TOKEN` |
+| [Pub/Sub](docs/guides/pubsub.md) | Topic, Gmail publish permission, push service account, push subscription |
+| [Local development](docs/guides/local-development.md) | Running locally and receiving real notifications through ngrok |
+| [Production server](docs/guides/production-server.md) | Droplet, deploy user and key, first TLS certificate, GitHub secrets |
+| [Sentry](docs/guides/sentry.md) | DSN, uptime monitor, watch-renewal cron monitor |
 
-Before minting `GMAIL_REFRESH_TOKEN`, open the Google Cloud OAuth consent screen
-and set the publishing status to **In production**. Refresh tokens for apps left
-in **Testing** expire after about 7 days, which causes Gmail authentication to
-fail with `invalid_grant`.
-
-If the app logs `Gmail credentials rejected`, re-mint `GMAIL_REFRESH_TOKEN` after
-publishing the consent screen to production, then restart the app with the new
-token.
+If the app logs `Gmail credentials rejected`, re-mint `GMAIL_REFRESH_TOKEN` as described in the Gmail OAuth guide.
 
 ## Environment Variables
 
@@ -155,7 +154,7 @@ publishes `ghcr.io/<owner>/email-labeler:sha-<commit>`.
 - [Current C# behavior and parity inventory](docs/current-behavior.md)
 - [Python migration and cutover plan](docs/migration-plan.md)
 - [Domain glossary](GLOSSARY.md)
-- Service setup guides: `docs/guides/` (Gmail, Pub/Sub, Sentry, deploy); until those exist, see Quick Start, `task setup:gmail` and [.github/workflows/README.md](.github/workflows/README.md)
+- [Service setup guides](docs/guides/) (see [Setup guides](#setup-guides))
 - [Architecture decisions and runbooks](https://linear.app/huginn-and-muninn/project/email-labler-590507632b34) (Linear project documents)
 
 See the `project-docs` skill in `.agent/skills/` for what goes where (`.claude/skills` is a symlink to it).
@@ -173,9 +172,9 @@ Production deploys are handled by the GitHub Actions workflow in
   `config.yaml` from secrets, runs `docker compose up -d --build`, and checks
   `https://${DOMAIN}/health`.
 
-The existing droplet still needs Docker, Docker Compose, nginx/certbot volumes,
-and the initial TLS certificate in place until the Ansible/Terraform phases
-replace the manual server provisioning.
+The droplet itself is set up by hand (Docker, deploy user, first TLS
+certificate) until the Ansible/Terraform phases replace it; see
+[docs/guides/production-server.md](docs/guides/production-server.md).
 
 ## Observability
 
@@ -195,7 +194,8 @@ Health and monitoring are layered so each failure mode has a distinct signal:
 ### Alerting via Sentry (single service)
 
 All external alerting is consolidated into one [Sentry](https://sentry.io) project (free
-Developer plan: 1 uptime monitor + 1 cron monitor included). Set the `SENTRY_DSN` secret to
+Developer plan: 1 uptime monitor + 1 cron monitor included). Setup steps are in
+[docs/guides/sentry.md](docs/guides/sentry.md). Set the `SENTRY_DSN` secret to
 enable it; when unset, Sentry is disabled (no-op), so local and CI runs need no account.
 
 Sentry covers three failure modes:

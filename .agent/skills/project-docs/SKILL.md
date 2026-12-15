@@ -97,10 +97,14 @@ Never renumber or delete an accepted ADR. To reverse one, write a new ADR and se
 
 ## Existing docs
 
-Setup steps in the repo today (no `docs/guides/` files yet):
-- `README.md`: Quick Start, Gmail OAuth Token Setup, Production Deployment, Alerting via Sentry
-- `Taskfile.yml`: `task setup:gmail` (GCP project, APIs, OAuth client, consent screen, refresh token, Pub/Sub topic, IAM, push subscription)
-- `.github/workflows/README.md`: required secrets and deploy SSH key
+Setup guides in `docs/guides/` (listed in the README's "Setup guides" table; keep it in step):
+- `gmail-oauth.md`: GCP project, consent screen, OAuth client, refresh token
+- `pubsub.md`: topic, Gmail publisher grant, push service account and subscription
+- `local-development.md`: local run plus ngrok
+- `production-server.md`: droplet, deploy user and key, first TLS certificate, GitHub secrets, renewal
+- `sentry.md`: DSN, uptime and cron monitors
+
+`.github/workflows/README.md` keeps the list of deploy secrets; guides link to it rather than repeat it. `task setup:gmail` only points at the guides.
 
 Linear documents:
 
