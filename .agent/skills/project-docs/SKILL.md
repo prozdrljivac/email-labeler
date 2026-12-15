@@ -28,7 +28,7 @@ Ask two questions:
 - Plans, phases and rollout or cutover gates (e.g. the Python migration plan)
 - Design proposals, research, spikes, comparisons, meeting notes
 
-If unsure about a non-guide doc, prefer Linear and link it from the repo.
+If you are not sure where a doc belongs, ask the user before writing it.
 
 ## Setup guides in the repo
 
