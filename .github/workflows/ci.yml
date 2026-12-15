@@ -16,7 +16,7 @@ jobs:
   lint:
     name: Lint
     runs-on: *runner
-    timeout-minutes: 10
+    timeout-minutes: 3
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -31,7 +31,7 @@ jobs:
   format:
     name: Format check
     runs-on: *runner
-    timeout-minutes: 10
+    timeout-minutes: 3
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -46,7 +46,7 @@ jobs:
   typecheck:
     name: Type check
     runs-on: *runner
-    timeout-minutes: 10
+    timeout-minutes: 3
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -61,7 +61,7 @@ jobs:
   unit-tests:
     name: Unit tests and coverage
     runs-on: *runner
-    timeout-minutes: 10
+    timeout-minutes: 3
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -76,7 +76,7 @@ jobs:
   integration:
     name: Integration tests (WireMock)
     runs-on: *runner
-    timeout-minutes: 15
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
