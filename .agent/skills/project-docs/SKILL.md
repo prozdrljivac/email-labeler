@@ -94,22 +94,3 @@ Never renumber or delete an accepted ADR. To reverse one, write a new ADR and se
 ## Troubleshooting
 <Common failures and fixes.>
 ```
-
-## Existing docs
-
-Setup guides in `docs/guides/` (listed in the README's "Setup guides" table; keep it in step):
-- `gmail-oauth.md`: GCP project, consent screen, OAuth client, refresh token
-- `pubsub.md`: topic, Gmail publisher grant, push service account and subscription
-- `local-development.md`: local run plus ngrok
-- `production-server.md`: droplet, deploy user and key, first TLS certificate, GitHub secrets, renewal
-- `sentry.md`: DSN, uptime and cron monitors
-
-`.github/workflows/README.md` keeps the list of deploy secrets; guides link to it rather than repeat it. `task setup:gmail` only points at the guides.
-
-Linear documents:
-- Python migration plan and cutover gates
-
-- ADR-0001: Process mailbox history durably in one active replica
-- ADR-0002: Build the Python service on FastAPI, uv, and a thin Gmail REST adapter
-
-When you add a doc, use `list_documents` to see the current set rather than relying on this list.
