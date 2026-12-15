@@ -1,6 +1,6 @@
 # Set up Gmail API access (OAuth)
 
-**Applies to:** both the C# and Python services · **Last verified:** not yet run end to end (written 2026-12-15)
+**Applies to:** the Email Labeler service · **Last verified:** not yet run end to end (written 2026-12-15)
 
 The app acts as one Gmail user. It needs an OAuth client and a long-lived refresh token for that user, which it exchanges for access tokens at runtime. This guide produces four env vars: `GMAIL_CLIENT_ID`, `GMAIL_CLIENT_SECRET`, `GMAIL_REFRESH_TOKEN` and `GMAIL_USER_EMAIL`.
 

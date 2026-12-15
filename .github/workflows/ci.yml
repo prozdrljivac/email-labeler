@@ -1,26 +1,14 @@
-name: Python
+name: CI
 
+# Runs on pull requests. On main it is called by deploy.yml, which deploys only
+# after these jobs pass; the image job then also publishes to GHCR.
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - "python/**"
-      - "docker/Dockerfile.python"
-      - ".github/workflows/python.yml"
   pull_request:
-    paths:
-      - "python/**"
-      - "docker/Dockerfile.python"
-      - ".github/workflows/python.yml"
+  workflow_call:
   workflow_dispatch:
 
 permissions:
   contents: read
-
-defaults:
-  run:
-    working-directory: python
 
 jobs:
   quality:
@@ -60,9 +48,6 @@ jobs:
     permissions:
       contents: read
       packages: write
-    defaults:
-      run:
-        working-directory: .
     env:
       IMAGE: ghcr.io/${{ github.repository_owner }}/email-labeler
     steps:
@@ -74,8 +59,8 @@ jobs:
       - name: Build image (linux/amd64)
         uses: docker/build-push-action@v6
         with:
-          context: python
-          file: docker/Dockerfile.python
+          context: .
+          file: docker/Dockerfile
           platforms: linux/amd64
           load: true
           tags: email-labeler:ci
@@ -91,7 +76,6 @@ jobs:
           for i in $(seq 1 30); do curl -fsS http://localhost:5000/health/live && exit 0; sleep 1; done
           docker logs labeler; exit 1
       - name: Contract suite
-        working-directory: python
         env:
           CONTRACT_TARGET_URL: http://localhost:5000
         run: uv run pytest -m contract
@@ -109,8 +93,8 @@ jobs:
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: docker/build-push-action@v6
         with:
-          context: python
-          file: docker/Dockerfile.python
+          context: .
+          file: docker/Dockerfile
           platforms: linux/amd64
           push: true
           tags: ${{ env.IMAGE }}:sha-${{ github.sha }}

@@ -1,6 +1,6 @@
 # Set up Gmail push notifications (Pub/Sub)
 
-**Applies to:** both the C# and Python services · **Last verified:** not yet run end to end (written 2026-12-15)
+**Applies to:** the Email Labeler service · **Last verified:** not yet run end to end (written 2026-12-15)
 
 Gmail publishes a Mailbox Notification to a Pub/Sub topic whenever the mailbox changes. A push subscription forwards each notification to `POST /labler` with a Google-signed OIDC token, which the app checks. This guide produces `PUBSUB_TOPIC_NAME` and `PUBSUB_SERVICE_ACCOUNT_EMAIL`.
 

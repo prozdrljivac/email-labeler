@@ -14,77 +14,12 @@ permissions:
   contents: read
 
 jobs:
-  code-quality:
-    name: Code quality
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-
-      - name: Setup .NET
-        uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 10.0.x
-
-      - name: Restore
-        run: dotnet restore EmailLabeler.slnx
-
-      - name: Check formatting
-        run: dotnet format EmailLabeler.slnx --verify-no-changes
-
-      - name: Build
-        run: dotnet build EmailLabeler.slnx --no-restore
-
-  tests:
-    name: Tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-
-      - name: Setup .NET
-        uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 10.0.x
-
-      - name: Restore
-        run: dotnet restore EmailLabeler.slnx
-
-      - name: Restore local tools
-        run: dotnet tool restore
-
-      - name: Create test config
-        run: cp config.example.yaml config.yaml
-
-      - name: Run unit tests with coverage
-        run: |
-          dotnet test tests/EmailLabeler.Unit.Tests \
-            --no-restore \
-            --collect:"XPlat Code Coverage" \
-            --settings coverlet.runsettings \
-            --results-directory ./TestResults
-
-      - name: Enforce coverage threshold
-        run: |
-          dotnet reportgenerator \
-            "-reports:./TestResults/**/coverage.cobertura.xml" \
-            -targetdir:./TestResults/report \
-            -reporttypes:TextSummary \
-            "minimumCoverageThresholds:lineCoverage=65"
-
-      - name: Check Docker
-        run: docker info
-
-      - name: Run integration tests
-        run: dotnet test tests/EmailLabeler.Integration.Tests --no-restore
+  ci:
+    name: CI
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+      packages: write
 
   deploy:
     name: Deploy
@@ -92,8 +27,7 @@ jobs:
     environment: PROD
     timeout-minutes: 15
     needs:
-      - code-quality
-      - tests
+      - ci
 
     steps:
       - name: Checkout
@@ -165,9 +99,9 @@ jobs:
             --exclude '.github/' \
             --exclude '.env' \
             --exclude 'config.yaml' \
-            --exclude 'TestResults/' \
-            --exclude '**/bin/' \
-            --exclude '**/obj/' \
+            --exclude '.venv/' \
+            --exclude '**/__pycache__/' \
+            --exclude '.*_cache/' \
             -e "ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes" \
             ./ "$DROPLET_USER@$DROPLET_HOST:/opt/email-labler/"
 

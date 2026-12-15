@@ -13,26 +13,11 @@ services:
     # Mirrors the Dockerfile HEALTHCHECK so health is visible in `docker ps` and tunable
     # without rebuilding the image. Targets the dependency-free liveness endpoint.
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://localhost:5000/health/live"]
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:5000/health/live', timeout=4).status == 200 else 1)"]
       interval: 30s
       timeout: 5s
       start_period: 15s
       retries: 3
-
-  # Python build, for local side-by-side runs only: `docker compose --profile python up app-python`.
-  # Production keeps using the C# `app` service until cutover.
-  app-python:
-    profiles: ["python"]
-    build:
-      context: ./python
-      dockerfile: ../docker/Dockerfile.python
-    ports:
-      - "127.0.0.1:5001:5000"
-    volumes:
-      - ./config.yaml:/app/config.yaml:ro
-    env_file:
-      - .env
-    restart: unless-stopped
 
   nginx:
     image: nginx:alpine

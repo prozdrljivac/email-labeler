@@ -45,17 +45,13 @@ Paste that value into the `PROD` environment secret named `DROPLET_SSH_KEY`.
 
 ## Flow
 
-1. Run the `code-quality` job:
-   - restore packages
-   - verify formatting with `dotnet format --verify-no-changes`
-   - build with warnings-as-errors
-2. Run the `tests` job:
-   - restore packages and local tools
-   - run unit tests with coverage
-   - enforce the 65% line coverage threshold
-   - verify Docker is available
-   - run integration tests
-3. Start the `deploy` job only after both previous jobs pass.
+1. Run `ci.yml` as a reusable workflow (it also runs on every pull request):
+   - ruff lint and format check, mypy strict, unit tests with the 65% coverage gate
+   - WireMock integration tests
+   - build the `linux/amd64` image, run the contract suite against it, check that it
+     refuses to start without configuration, and publish
+     `ghcr.io/<owner>/email-labeler:sha-<commit>`
+2. Start the `deploy` job only after CI passes.
 4. Configure SSH from `DROPLET_SSH_KEY`.
 5. Sync the repo to `/opt/email-labler` with `rsync`.
 6. Render `.env` and `config.yaml` from GitHub Secrets.

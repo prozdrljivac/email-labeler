@@ -1,6 +1,6 @@
 # Set up the production server
 
-**Applies to:** the current droplet deployment (`.github/workflows/deploy.yml`, C# service) · **Last verified:** not yet run end to end (written 2026-12-15)
+**Applies to:** the current droplet deployment (`.github/workflows/deploy.yml`) · **Last verified:** not yet run end to end (written 2026-12-15)
 
 Production is one Ubuntu droplet running `docker compose` from `/opt/email-labler`: the app, nginx terminating TLS, and a certbot container. GitHub Actions syncs the repo there over SSH and restarts the stack on every push to `main`. This guide covers the one-time server setup the workflow assumes. It goes away when deployment moves to `asgard-infra` (HUG-122).
 
@@ -82,7 +82,7 @@ COMPOSE_PROJECT_NAME=email-labler docker compose run --rm --entrypoint certbot c
 COMPOSE_PROJECT_NAME=email-labler docker compose exec nginx nginx -s reload
 ```
 
-From then on the `certbot` container runs `certbot renew` every 12 hours. nginx does not reload by itself after a renewal yet (see "TLS Certificate Renewal" in `TODO.md`), so reload it as above after the certificate renews, or at least every 60 days. `task cert:issue` has the same entrypoint problem and should not be used until that TODO is done.
+From then on the `certbot` container runs `certbot renew` every 12 hours. nginx does not reload by itself after a renewal yet (see "TLS Certificate Renewal" in `TODO.md`), so reload it as above after the certificate renews, or at least every 60 days.
 
 ### 9. Point Pub/Sub at production
 

@@ -1,9 +1,9 @@
-"""Black-box contract suite, runnable against any deployed build (C# or Python).
+"""Black-box contract suite, runnable against any running build of the service.
 
 Set CONTRACT_TARGET_URL (e.g. http://localhost:5000). Only scenarios that need no valid
 Google-signed token run here: production builds verify real Pub/Sub tokens and offer no
-bypass. Authenticated processing parity is covered by the mirrored WireMock integration
-suites on each side (see docs/current-behavior.md).
+bypass. Authenticated processing is covered by the WireMock integration suite (see
+docs/current-behavior.md).
 """
 
 from __future__ import annotations

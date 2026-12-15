@@ -1,6 +1,6 @@
 # Set up Sentry alerting
 
-**Applies to:** both the C# and Python services · **Last verified:** not yet run end to end (written 2026-12-15)
+**Applies to:** the Email Labeler service · **Last verified:** not yet run end to end (written 2026-12-15)
 
 One Sentry project covers three failure modes: errors, a dead server (uptime monitor) and a stalled watch renewal (cron monitor). Sentry is optional: without `SENTRY_DSN` the app runs with Sentry disabled. The free Developer plan includes the one uptime monitor and one cron monitor this needs.
 
@@ -11,7 +11,7 @@ One Sentry project covers three failure modes: errors, a dead server (uptime mon
 
 ## Steps
 
-1. **Create the project.** In Sentry, create a project (platform: ASP.NET Core for the C# service, FastAPI for Python; the DSN works for either). Copy its DSN from **Settings → Client Keys (DSN)**.
+1. **Create the project.** In Sentry, create a project (platform: FastAPI). Copy its DSN from **Settings → Client Keys (DSN)**.
 2. **Give the app the DSN.** Add `SENTRY_DSN` to the GitHub `PROD` environment secrets for production (see [.github/workflows/README.md](../../.github/workflows/README.md)), or to `.env` locally.
 3. **Errors** need no further setup. The SDK reports unhandled exceptions and `Error`-level logs.
 4. **Watch renewal cron monitor** needs no setup either. Each renewal cycle the app sends a check-in under the slug `gmail-watch-renewal` and creates or updates the monitor with a schedule of `WatchRenewal__IntervalDays` (default 6 days) and a margin of `WatchRenewal__HealthGraceHours` (default 12 hours). It appears in **Crons** after the app's first renewal.

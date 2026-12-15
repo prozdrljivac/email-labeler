@@ -1,5 +1,7 @@
 # Current C# Behavior
 
+> The C# service has been removed from the repository; the Python service in `src/` is now the only implementation. This inventory stays as the behavior baseline the Python code and tests were built against. References below to C# files and tests point at history (`git log -- src/EmailLabeler`).
+
 This document is the parity inventory for the Python migration. It describes observable behavior in the current code and tests; it does not treat README claims or historical implementation plans as proof.
 
 ## Product boundary

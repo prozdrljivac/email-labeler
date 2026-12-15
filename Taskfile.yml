@@ -1,38 +1,80 @@
 version: "3"
 
 tasks:
-  build:
-    desc: Build the Email Labler project
+  sync:
+    desc: Install dependencies (uv)
     cmds:
-      - dotnet build EmailLabeler.slnx
+      - uv sync --frozen
 
-  test:unit:
-    desc: Run unit tests only
+  hooks:install:
+    desc: Use the repo's git hooks (pre-push runs `task quality`)
     cmds:
-      - dotnet test tests/EmailLabeler.Unit.Tests
-
-  test:integration:
-    desc: Run integration tests (Testcontainers)
-    cmds:
-      - dotnet test tests/EmailLabeler.Integration.Tests
-
-  test:all:
-    desc: Run all tests
-    cmds:
-      - dotnet test EmailLabeler.slnx
+      - git config core.hooksPath .husky
 
   run:
-    desc: Start the app locally via dotnet run
+    desc: Start the app locally on port 5000 (reads .env and config.yaml)
     cmds:
-      - dotnet run --project src/EmailLabeler
+      - uv run --env-file .env uvicorn --factory email_labeler.main:app_from_environment --port 5000
+
+  ngrok:
+    desc: Expose the local app (port 5000) through ngrok
+    preconditions:
+      - sh: command -v ngrok
+        msg: "ngrok is not installed. Install via: brew install ngrok/ngrok/ngrok"
+    cmds:
+      - ngrok http 5000 --log stdout
+
+  lint:
+    desc: Lint and check formatting (ruff)
+    cmds:
+      - uv run ruff check .
+      - uv run ruff format --check .
+
+  format:
+    desc: Apply formatting and safe lint fixes
+    cmds:
+      - uv run ruff format .
+      - uv run ruff check --fix .
+
+  typecheck:
+    desc: Run mypy (strict) on the service and tests
+    cmds:
+      - uv run mypy src tests
+
+  test:unit:
+    desc: Run unit tests
+    cmds:
+      - uv run pytest
+
+  test:integration:
+    desc: Run integration tests against WireMock (requires Docker)
+    cmds:
+      - uv run pytest -m integration
+
+  test:contract:
+    desc: Run the black-box contract suite against CONTRACT_TARGET_URL
+    cmds:
+      - uv run pytest -m contract
+
+  test:coverage:
+    desc: Run unit tests with coverage and enforce the 65% threshold
+    cmds:
+      - uv run pytest --cov --cov-report=term --cov-report=xml
+
+  quality:
+    desc: Run the full quality suite (lint, types, unit tests with coverage)
+    cmds:
+      - task: lint
+      - task: typecheck
+      - task: test:coverage
 
   docker:build:
-    desc: Build the Docker image
+    desc: Build the Docker image (linux/amd64)
     cmds:
-      - docker compose build
+      - docker build --platform linux/amd64 -f docker/Dockerfile -t email-labeler .
 
   docker:up:
-    desc: Start app + nginx via Docker Compose
+    desc: Start app + nginx + certbot via Docker Compose (production layout)
     cmds:
       - docker compose up -d --build
 
@@ -40,128 +82,6 @@ tasks:
     desc: Stop all containers
     cmds:
       - docker compose down
-
-  ngrok:
-    desc: Start ngrok tunnel, print public URL
-    preconditions:
-      - sh: command -v ngrok
-        msg: "ngrok is not installed. Install via: brew install ngrok/ngrok/ngrok"
-      - sh: test -n "$NGROK_AUTHTOKEN"
-        msg: "NGROK_AUTHTOKEN environment variable is not set"
-    cmds:
-      - ngrok http 80 --log stdout
-
-  dev:
-    desc: Start full local dev environment (docker + ngrok)
-    deps:
-      - docker:up
-    cmds:
-      - task: ngrok
-
-  lint:
-    desc: Check formatting (fails on diffs)
-    cmds:
-      - dotnet format EmailLabeler.slnx --verify-no-changes
-
-  format:
-    desc: Apply formatting fixes
-    cmds:
-      - dotnet format EmailLabeler.slnx
-
-  test:coverage:
-    desc: Run unit tests with coverage and enforce 65% threshold
-    cmds:
-      - rm -rf TestResults
-      - dotnet test tests/EmailLabeler.Unit.Tests --collect:"XPlat Code Coverage" --settings coverlet.runsettings --results-directory ./TestResults
-      - dotnet reportgenerator -reports:./TestResults/**/coverage.cobertura.xml -targetdir:./TestResults/report -reporttypes:TextSummary "minimumCoverageThresholds:lineCoverage=65"
-
-  quality:
-    desc: Run full quality suite (lint, build, test with coverage)
-    cmds:
-      - task: lint
-      - task: build
-      - task: test:coverage
-
-  py:sync:
-    desc: Install Python dependencies (uv)
-    dir: python
-    cmds:
-      - uv sync --frozen
-
-  py:lint:
-    desc: Python lint and format check
-    dir: python
-    cmds:
-      - uv run ruff check .
-      - uv run ruff format --check .
-
-  py:format:
-    desc: Apply Python formatting and safe lint fixes
-    dir: python
-    cmds:
-      - uv run ruff format .
-      - uv run ruff check --fix .
-
-  py:typecheck:
-    desc: Run mypy (strict) on the Python service and tests
-    dir: python
-    cmds:
-      - uv run mypy src tests
-
-  py:test:unit:
-    desc: Run Python unit tests
-    dir: python
-    cmds:
-      - uv run pytest
-
-  py:test:integration:
-    desc: Run Python integration tests against WireMock (requires Docker)
-    dir: python
-    cmds:
-      - uv run pytest -m integration
-
-  py:test:contract:
-    desc: Run the black-box contract suite against CONTRACT_TARGET_URL
-    dir: python
-    cmds:
-      - uv run pytest -m contract
-
-  py:test:coverage:
-    desc: Run Python unit tests with coverage and enforce the 65% threshold
-    dir: python
-    cmds:
-      - uv run pytest --cov --cov-report=term --cov-report=xml
-
-  py:run:
-    desc: Start the Python app locally on port 5000 (reads ../.env and ../config.yaml)
-    dir: python
-    cmds:
-      - uv run --env-file ../.env env EMAIL_LABELER_CONFIG=../config.yaml uvicorn --factory email_labeler.main:app_from_environment --port 5000
-
-  py:docker:build:
-    desc: Build the Python Docker image (linux/amd64)
-    cmds:
-      - docker build --platform linux/amd64 -f docker/Dockerfile.python -t email-labeler-python python
-
-  py:quality:
-    desc: Run the full Python quality suite (lint, types, unit tests with coverage)
-    cmds:
-      - task: py:lint
-      - task: py:typecheck
-      - task: py:test:coverage
-
-  cert:issue:
-    desc: Issue Let's Encrypt certificate (one-time)
-    cmds:
-      - >
-        docker compose run --rm certbot certonly
-        --webroot --webroot-path=/var/www/certbot
-        -d {{.DOMAIN}}
-        --email {{.EMAIL}}
-        --agree-tos --no-eff-email
-    vars:
-      DOMAIN: '{{.DOMAIN | default "yourdomain.com"}}'
-      EMAIL: '{{.EMAIL | default "you@example.com"}}'
 
   setup:gmail:
     desc: Point to the Gmail OAuth, Pub/Sub and local development setup guides

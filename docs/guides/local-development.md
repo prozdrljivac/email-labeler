@@ -1,6 +1,6 @@
 # Receive real Gmail notifications locally (ngrok)
 
-**Applies to:** local development, C# or Python · **Last verified:** not yet run end to end (written 2026-12-15)
+**Applies to:** local development · **Last verified:** not yet run end to end (written 2026-12-15)
 
 Pub/Sub can only push to a public HTTPS URL. ngrok gives your machine one, so the app running locally receives real notifications from your mailbox.
 
@@ -12,18 +12,17 @@ Pub/Sub can only push to a public HTTPS URL. ngrok gives your machine one, so th
 
 ## Steps
 
-1. Start the app on your machine, choosing one:
-
-   | Service | Command | Local port |
-   | --- | --- | --- |
-   | C# | `task run` | 5001 |
-   | Python | `task py:run` | 5000 |
-   | Python in Docker | `docker compose --profile python up app-python` | 5001 |
-
-2. Open the tunnel to that port, for example:
+1. Start the app on port 5000 (it reads `.env` and `config.yaml` from the repo root):
 
    ```bash
-   ngrok http 5001
+   task sync
+   task run
+   ```
+
+2. In a second terminal, open the tunnel:
+
+   ```bash
+   task ngrok
    ```
 
    Copy the `https://<random>.ngrok-free.app` forwarding URL.
@@ -39,7 +38,7 @@ Pub/Sub can only push to a public HTTPS URL. ngrok gives your machine one, so th
 
    The free ngrok URL changes every time ngrok restarts, so repeat this step each session.
 
-> `task dev` (Docker Compose + `ngrok http 80`) does not work as-is on a laptop: port 80 is the production nginx, which redirects to HTTPS and needs a Let's Encrypt certificate for `DOMAIN`. Tunnel straight to the app port as above.
+> Don't use `task docker:up` for this: it starts the production layout, whose nginx redirects to HTTPS and needs a Let's Encrypt certificate for `DOMAIN`. Tunnel straight to the app port as above.
 
 ## Verify
 

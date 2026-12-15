@@ -4,10 +4,13 @@ A self-hosted Gmail webhook service that automatically labels and archives incom
 
 ## Prerequisites
 
-- [.NET 10 SDK](https://dotnet.microsoft.com/download)
+- Python 3.13 and [uv](https://docs.astral.sh/uv/) (`brew install uv`)
 - [Docker](https://docs.docker.com/get-docker/) and Docker Compose
 - [Task](https://taskfile.dev/) (`brew install go-task`)
 - [ngrok](https://ngrok.com/) (local dev only — `brew install ngrok/ngrok/ngrok`)
+
+Run `task sync` to install dependencies and `task hooks:install` to enable the pre-push
+hook, which runs `task quality`.
 
 ## Quick Start
 
@@ -40,28 +43,28 @@ If the app logs `Gmail credentials rejected`, re-mint `GMAIL_REFRESH_TOKEN` as d
 | `PUBSUB_TOPIC_NAME`         | Pub/Sub topic Gmail publishes to (`projects/<project>/topics/<topic>`) | Yes |
 | `PUBSUB_SERVICE_ACCOUNT_EMAIL` | Pub/Sub OIDC service account email   | Yes (prod)     |
 | `SENTRY_DSN`                | Sentry project DSN (errors + monitoring) | No (optional)  |
-| `NGROK_AUTHTOKEN`           | ngrok authentication token              | Local dev only |
+| `EMAIL_LABELER_CONFIG`      | Path to the rules file (default `config.yaml`; `/app/config.yaml` in the image) | No |
+| `WatchRenewal__IntervalDays` | Days between Gmail watch renewals (default 6) | No |
+| `WatchRenewal__HealthGraceHours` | Grace before `/health` reports a stale renewal (default 12) | No |
 
 ## Available Commands
 
-| Command                 | Description                                       |
-| ----------------------- | ------------------------------------------------- |
-| `task build`            | Build the project                                 |
-| `task run`              | Start the app locally via `dotnet run`            |
-| `task dev`              | Start full local dev environment (Docker + ngrok) |
-| `task ngrok`            | Start ngrok tunnel on port 80                     |
-| `task docker:up`        | Start app + nginx via Docker Compose              |
-| `task docker:down`      | Stop all containers                               |
-| `task docker:build`     | Build the Docker image                            |
-| `task lint`             | Check formatting (fails on diffs)                 |
-| `task format`           | Apply formatting fixes                            |
-| `task test:unit`        | Run unit tests                                    |
-| `task test:integration` | Run integration tests (requires Docker)           |
-| `task test:all`         | Run all tests                                     |
-| `task test:coverage`    | Run unit tests with coverage (65% threshold)      |
-| `task quality`          | Run full quality suite (lint, build, coverage)     |
-| `task setup:gmail`      | Print Gmail/Pub/Sub setup instructions            |
-| `task cert:issue`       | Issue a Let's Encrypt TLS certificate             |
+| Command                 | Description                                                 |
+| ----------------------- | ----------------------------------------------------------- |
+| `task sync`             | Install dependencies                                        |
+| `task run`              | Run the app on port 5000 using `.env` and `config.yaml`     |
+| `task ngrok`            | Expose port 5000 through ngrok                              |
+| `task lint` / `format`  | Check or apply ruff lint and formatting                     |
+| `task typecheck`        | Run mypy in strict mode                                     |
+| `task test:unit`        | Run unit tests                                              |
+| `task test:integration` | Run WireMock-backed integration tests (requires Docker)     |
+| `task test:contract`    | Run the black-box contract suite against `CONTRACT_TARGET_URL` |
+| `task test:coverage`    | Run unit tests with coverage (65% threshold)                |
+| `task quality`          | Lint, type-check, and unit tests with coverage (pre-push)   |
+| `task docker:build`     | Build the `linux/amd64` image                               |
+| `task docker:up` / `docker:down` | Start or stop app + nginx + certbot (production layout) |
+| `task hooks:install`    | Enable the repo's git hooks                                 |
+| `task setup:gmail`      | List the setup guides                                       |
 
 ## Architecture
 
@@ -70,22 +73,23 @@ Gmail ──push──> Cloud Pub/Sub ──POST /labler──> nginx ──prox
                                                  :80/:443          :5000 (internal)
 
 ┌──────────────────────────────────────────────────────────────┐
-│  Email Labeler                                               │
+│  Email Labeler (src/email_labeler)                           │
 │                                                              │
-│  Endpoints/LablerEndpoints    ← receives Pub/Sub webhooks    │
+│  webhook/routes      ← receives Pub/Sub webhooks, checks auth│
 │       │                                                      │
 │       ▼                                                      │
-│  Engine/EmailProcessor        ← evaluates rules, runs actions│
+│  engine/processor    ← evaluates rules, runs actions         │
 │       │                                                      │
-│       ├── Engine/RuleEngine   ← matches emails against rules │
-│       └── Actions/*           ← label, archive               │
+│       ├── engine/rule_engine  ← matches emails against rules │
+│       └── actions/*           ← label, archive               │
 │                                                              │
-│  Ports/IEmailRepository       ← provider-agnostic port       │
+│  ports               ← provider-agnostic interfaces          │
 │       │                                                      │
 │       ▼                                                      │
-│  Adapters/GmailRepository     ← Gmail API adapter            │
+│  adapters/gmail      ← Gmail REST adapter (httpx)            │
 │                                                              │
-│  Services/WatchRenewalService ← renews Gmail watch (6 days)  │
+│  services/watch_renewal ← renews Gmail watch (6 days)        │
+│  health/             ← /health and /health/live              │
 └──────────────────────────────────────────────────────────────┘
 ```
 
@@ -113,45 +117,18 @@ rules:
 
 **Match fields:**
 
-- `from` — matches against the sender address (substring match)
-- `subject` — matches against the email subject (substring match)
+- `from` — matches against the sender's `From` header (case-insensitive substring match)
+- `subject` — accepted in the file but **not matched yet** (HUG-125); a rule with only
+  `subject` matches nothing
 
 **Action types:**
 
 - `label` — creates the label if needed and applies it to the email
 - `archive` — removes the email from the inbox
 
-## Python Service (migration in progress)
-
-A Python port lives in [`python/`](python/) and runs beside the C# service until cutover
-(see [the migration plan](https://linear.app/huginn-and-muninn/document/python-migration-plan-and-cutover-gates-885f018b369c)). Production still runs the C# build.
-
-Prerequisites: [uv](https://docs.astral.sh/uv/) (`brew install uv`) and Docker for integration tests.
-
-| Command                     | Description                                               |
-| --------------------------- | --------------------------------------------------------- |
-| `task py:sync`              | Install Python dependencies                               |
-| `task py:run`               | Run the Python app on port 5000 using `.env` and `config.yaml` |
-| `task py:lint` / `py:format`| Check or apply ruff lint and formatting                   |
-| `task py:typecheck`         | Run mypy in strict mode                                   |
-| `task py:test:unit`         | Run unit tests                                            |
-| `task py:test:integration`  | Run WireMock-backed integration tests (requires Docker)   |
-| `task py:test:contract`     | Run the black-box contract suite against `CONTRACT_TARGET_URL` |
-| `task py:quality`           | Lint, type-check, and unit tests with 65% coverage gate   |
-| `task py:docker:build`      | Build the `linux/amd64` image from `docker/Dockerfile.python` |
-
-`docker compose --profile python up app-python` starts the Python build on `127.0.0.1:5001`
-beside the C# service. It uses the same environment variables. The Python build also accepts:
-
-- `EMAIL_LABELER_CONFIG`: path to the rules file (default `config.yaml`, `/app/config.yaml` in the image)
-- `WatchRenewal__IntervalDays` and `WatchRenewal__HealthGraceHours`: renewal timing (defaults 6 and 12)
-
-The `Python` GitHub workflow runs quality, integration, and contract checks. On `main` it
-publishes `ghcr.io/<owner>/email-labeler:sha-<commit>`.
-
 ## Engineering Documentation
 
-- [Current C# behavior and parity inventory](docs/current-behavior.md)
+- [Behavior baseline and accepted differences](docs/current-behavior.md)
 - [Python migration and cutover plan](https://linear.app/huginn-and-muninn/document/python-migration-plan-and-cutover-gates-885f018b369c) (Linear)
 - [Domain glossary](GLOSSARY.md)
 - [Service setup guides](docs/guides/) (see [Setup guides](#setup-guides))
@@ -164,8 +141,9 @@ See the `project-docs` skill in `.agent/skills/` for what goes where (`.claude/s
 Production deploys are handled by the GitHub Actions workflow in
 `.github/workflows/deploy.yml`.
 
-- Pushes to `main` deploy automatically after code quality, unit coverage, and
-  integration tests pass.
+- Pushes to `main` deploy automatically after the CI workflow (`ci.yml`: lint, types,
+  unit coverage, integration tests, image build and contract suite) passes. CI also
+  publishes `ghcr.io/<owner>/email-labeler:sha-<commit>`.
 - Manual deploys can be started from the workflow's `workflow_dispatch` trigger.
 - Required GitHub Secrets are listed in `.github/workflows/README.md`.
 - The workflow syncs the repo to `/opt/email-labler`, writes `.env` and
@@ -185,8 +163,8 @@ Health and monitoring are layered so each failure mode has a distinct signal:
   - `gmail` — verifies Gmail API reachability and credential validity via
     `users.getProfile`.
   - `watch-renewal` — `Degraded` until the first renewal, then `Unhealthy` once the
-    last successful renewal is older than `WatchRenewal:IntervalDays` +
-    `WatchRenewal:HealthGraceHours` (defaults: 6 days + 12 hours).
+    last successful renewal is older than `WatchRenewal__IntervalDays` +
+    `WatchRenewal__HealthGraceHours` (defaults: 6 days + 12 hours).
 - **`GET /health/live`** — liveness check. Runs no dependency checks, so it stays `200`
   whenever the process is serving HTTP. Used by the Docker `HEALTHCHECK` (and mirrored in
   `docker-compose.yml`) so a Gmail outage does not mark the container itself unhealthy.
