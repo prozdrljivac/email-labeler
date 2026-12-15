@@ -1,3 +1,2 @@
 #!/bin/sh
-# Enabled with `task hooks:install` (sets core.hooksPath to .husky).
 exec task quality
