@@ -45,7 +45,7 @@ Paste that value into the `PROD` environment secret named `DROPLET_SSH_KEY`.
 
 ## Flow
 
-1. Run `ci.yml` as a reusable workflow (it also runs on every pull request):
+1. Run `ci.yml` as a reusable workflow (it also runs on every pull request). Its jobs `lint`, `typecheck`, `unit-tests` and `integration` run in parallel:
    - ruff lint and format check, mypy strict, unit tests with the 65% coverage gate
    - WireMock integration tests
    - build the `linux/amd64` image, run the contract suite against it, check that it
