@@ -90,7 +90,7 @@ jobs:
     name: Build image and run contract suite
     runs-on: *runner
     needs: [lint, format, typecheck, unit-tests, integration]
-    timeout-minutes: 20
+    timeout-minutes: 5
     permissions:
       contents: read
       packages: write
