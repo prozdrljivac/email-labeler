@@ -155,7 +155,10 @@ publishes `ghcr.io/<owner>/email-labeler:sha-<commit>`.
 - [Current C# behavior and parity inventory](docs/current-behavior.md)
 - [Python migration and cutover plan](docs/migration-plan.md)
 - [Domain glossary](GLOSSARY.md)
-- [Architecture decisions, guides and runbooks](https://linear.app/huginn-and-muninn/project/email-labler-590507632b34) (Linear project documents; see the `project-docs` skill in `.agent/skills/` for what goes where; `.claude/skills` is a symlink to it)
+- Service setup guides: `docs/guides/` (Gmail, Pub/Sub, Sentry, deploy); until those exist, see Quick Start, `task setup:gmail` and [.github/workflows/README.md](.github/workflows/README.md)
+- [Architecture decisions and runbooks](https://linear.app/huginn-and-muninn/project/email-labler-590507632b34) (Linear project documents)
+
+See the `project-docs` skill in `.agent/skills/` for what goes where (`.claude/skills` is a symlink to it).
 
 ## Production Deployment
 
