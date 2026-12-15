@@ -2,7 +2,7 @@
 
 ## Code
 
-Write code that is simple, performant and readable, in that spirit: prefer the plain solution over a clever one.
+Write code that is simple, performant and readable. Prefer the plain solution over a clever one.
 
 ## Comments
 
