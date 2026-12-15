@@ -77,4 +77,51 @@ public class HealthEndpointTests
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
+
+    [Fact]
+    public async Task Liveness_ReturnsPlainTextHealthyBody()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await _fixture.AdminApi.ResetMappingsAsync(null, ct);
+
+        await using var factory = new CustomWebApplicationFactory { WireMockBaseUrl = _fixture.BaseUrl };
+        using var client = factory.CreateClient();
+
+        var response = await client.GetAsync("/health/live", ct);
+
+        // Characterization for the Python port: the default ASP.NET writer emits text/plain "Healthy".
+        Assert.Equal("text/plain", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal("Healthy", await response.Content.ReadAsStringAsync(ct));
+    }
+
+    [Fact]
+    public async Task Health_ResponseBody_UsesCamelCaseKeysAndPascalCaseStatuses()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await _fixture.AdminApi.ResetMappingsAsync(null, ct);
+        await _fixture.AdminApi.PostMappingAsync(new MappingModel
+        {
+            Request = new RequestModel { Methods = ["GET"], Path = "/gmail/v1/users/me/profile" },
+            Response = new ResponseModel { StatusCode = 200, BodyAsJson = new { emailAddress = "user@gmail.com" } }
+        }, ct);
+
+        await using var factory = new CustomWebApplicationFactory { WireMockBaseUrl = _fixture.BaseUrl };
+        using var client = factory.CreateClient();
+
+        var response = await client.GetAsync("/health", ct);
+        using var doc = System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+        var root = doc.RootElement;
+
+        // Characterization for the Python port: exact contract of the diagnostic body.
+        Assert.Equal("Degraded", root.GetProperty("status").GetString());
+        Assert.True(root.GetProperty("totalDurationMs").GetDouble() >= 0);
+        var checks = root.GetProperty("checks").EnumerateArray().ToList();
+        Assert.Equal(["gmail", "watch-renewal"], checks.Select(c => c.GetProperty("name").GetString()).Order());
+        var gmail = checks.Single(c => c.GetProperty("name").GetString() == "gmail");
+        Assert.Equal("Healthy", gmail.GetProperty("status").GetString());
+        Assert.Equal("Gmail API reachable and credentials valid.", gmail.GetProperty("description").GetString());
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, gmail.GetProperty("error").ValueKind);
+        var watch = checks.Single(c => c.GetProperty("name").GetString() == "watch-renewal");
+        Assert.Equal("Degraded", watch.GetProperty("status").GetString());
+    }
 }

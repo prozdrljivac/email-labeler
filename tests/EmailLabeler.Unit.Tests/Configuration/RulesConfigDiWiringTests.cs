@@ -41,6 +41,56 @@ public class RulesConfigDiWiringTests
     }
 
     [Fact]
+    public async Task AddRulesConfig_WithReloadingYamlFile_NewSnapshotSeesEditedRules()
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        var path = Path.Combine(dir.FullName, "config.yaml");
+        await File.WriteAllTextAsync(path, RulesYaml("@first.com"), TestContext.Current.CancellationToken);
+
+        try
+        {
+            var config = new ConfigurationBuilder()
+                .AddYamlFile(path, optional: false, reloadOnChange: true)
+                .Build();
+            var services = new ServiceCollection();
+            services.AddRulesConfig(config);
+            using var provider = services.BuildServiceProvider();
+
+            using (var scope = provider.CreateScope())
+            {
+                var snapshot = scope.ServiceProvider.GetRequiredService<IOptionsSnapshot<RulesConfig>>();
+                Assert.Equal("@first.com", snapshot.Value.Rules[0].Match.From);
+            }
+
+            await File.WriteAllTextAsync(path, RulesYaml("@second.com"), TestContext.Current.CancellationToken);
+
+            // Characterization for the Python port: file-watch reload is picked up by the next
+            // request scope without a restart (poll to allow for the file watcher debounce).
+            string? seen = null;
+            for (var i = 0; i < 50 && seen != "@second.com"; i++)
+            {
+                await Task.Delay(100, TestContext.Current.CancellationToken);
+                using var scope = provider.CreateScope();
+                seen = scope.ServiceProvider.GetRequiredService<IOptionsSnapshot<RulesConfig>>().Value.Rules[0].Match.From;
+            }
+
+            Assert.Equal("@second.com", seen);
+        }
+        finally
+        {
+            dir.Delete(recursive: true);
+        }
+    }
+
+    private static string RulesYaml(string from) => $"""
+        rules:
+          - match:
+              from: "{from}"
+            actions:
+              - type: archive
+        """;
+
+    [Fact]
     public void AddGmailIntegration_BindsEnvironmentVariablesAndRegistersRepository()
     {
         var previousValues = GmailEnvironmentNames.ToDictionary(

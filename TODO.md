@@ -5,12 +5,12 @@
 **Goal**: replace the current .NET implementation with a production-ready Python service while preserving existing behavior, configuration, Gmail/Pub/Sub integration, health checks, observability, and test coverage. Restructure the repository so application delivery is managed by `asgard-infra`.
 
 **Deliverables**:
-- [ ] Document the current behavior and define parity criteria before replacing the C# implementation.
-- [ ] Select and document the Python runtime, web framework, dependency manager, linting, formatting, type-checking, and testing tools.
-- [ ] Port configuration loading, the rule engine, email actions, Gmail integration, Pub/Sub authentication and webhook handling, watch renewal, health checks, and Sentry integration.
-- [ ] Port the unit and integration test suites and retain equivalent coverage and quality gates.
+- [x] Document the current behavior and define parity criteria before replacing the C# implementation.
+- [x] Select and document the Python runtime, web framework, dependency manager, linting, formatting, type-checking, and testing tools.
+- [x] Port configuration loading, the rule engine, email actions, Gmail integration, Pub/Sub authentication and webhook handling, watch renewal, health checks, and Sentry integration.
+- [x] Port the unit and integration test suites and retain equivalent coverage and quality gates.
 - [ ] Replace the .NET build, local-development commands, Docker image, CI workflow, documentation, and pre-push checks with their Python equivalents.
-- [ ] Publish immutable, `linux/amd64`-compatible application images to GHCR; do not deploy production directly from this repository.
+- [x] Publish immutable, `linux/amd64`-compatible application images to GHCR; do not deploy production directly from this repository.
 - [ ] Define the runtime contract needed by `asgard-infra`: image name and tag, container port, health endpoints, environment variables, secrets, resource needs, and rollout/rollback behavior.
 - [ ] Move production deployment ownership to `asgard-infra/apps/email-labler`, including Kubernetes configuration, secrets documentation, Service, Ingress, TLS, probes, and operational instructions.
 - [ ] Validate the Python image through `asgard-infra` in a non-production deployment, then verify Gmail labeling, archiving, watch renewal, health reporting, and rollback before cutover.

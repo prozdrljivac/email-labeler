@@ -19,6 +19,21 @@ services:
       start_period: 15s
       retries: 3
 
+  # Python build, for local side-by-side runs only: `docker compose --profile python up app-python`.
+  # Production keeps using the C# `app` service until cutover.
+  app-python:
+    profiles: ["python"]
+    build:
+      context: ./python
+      dockerfile: ../docker/Dockerfile.python
+    ports:
+      - "127.0.0.1:5001:5000"
+    volumes:
+      - ./config.yaml:/app/config.yaml:ro
+    env_file:
+      - .env
+    restart: unless-stopped
+
   nginx:
     image: nginx:alpine
     ports:

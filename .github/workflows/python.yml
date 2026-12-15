@@ -1,0 +1,119 @@
+name: Python
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "python/**"
+      - "docker/Dockerfile.python"
+      - ".github/workflows/python.yml"
+  pull_request:
+    paths:
+      - "python/**"
+      - "docker/Dockerfile.python"
+      - ".github/workflows/python.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: python
+
+jobs:
+  quality:
+    name: Lint, types, unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy src tests
+      - run: uv run pytest --cov --cov-report=term --cov-report=xml
+
+  integration:
+    name: Integration tests (WireMock)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: uv run pytest -m integration
+
+  image:
+    name: Build image and run contract suite
+    runs-on: ubuntu-latest
+    needs: [quality, integration]
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    defaults:
+      run:
+        working-directory: .
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/email-labeler
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+      - uses: docker/setup-buildx-action@v3
+      - name: Build image (linux/amd64)
+        uses: docker/build-push-action@v6
+        with:
+          context: python
+          file: docker/Dockerfile.python
+          platforms: linux/amd64
+          load: true
+          tags: email-labeler:ci
+      - name: Start container with dummy configuration
+        run: |
+          cp config.example.yaml /tmp/config.yaml
+          docker run -d --name labeler -p 5000:5000 \
+            -v /tmp/config.yaml:/app/config.yaml:ro \
+            -e GMAIL_CLIENT_ID=ci -e GMAIL_CLIENT_SECRET=ci -e GMAIL_REFRESH_TOKEN=ci \
+            -e GMAIL_USER_EMAIL=ci@example.com -e PUBSUB_TOPIC_NAME=projects/ci/topics/ci \
+            -e PUBSUB_SERVICE_ACCOUNT_EMAIL=ci@example.com \
+            email-labeler:ci
+          for i in $(seq 1 30); do curl -fsS http://localhost:5000/health/live && exit 0; sleep 1; done
+          docker logs labeler; exit 1
+      - name: Contract suite
+        working-directory: python
+        env:
+          CONTRACT_TARGET_URL: http://localhost:5000
+        run: uv run pytest -m contract
+      - name: Container must refuse to start without configuration
+        run: |
+          docker run --rm email-labeler:ci && exit 1 || echo "startup refused as expected"
+      - name: Log in to GHCR
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish immutable image
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: docker/build-push-action@v6
+        with:
+          context: python
+          file: docker/Dockerfile.python
+          platforms: linux/amd64
+          push: true
+          tags: ${{ env.IMAGE }}:sha-${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}

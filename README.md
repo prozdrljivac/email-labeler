@@ -38,6 +38,7 @@ token.
 | `GMAIL_CLIENT_SECRET`       | OAuth 2.0 client secret                 | Yes            |
 | `GMAIL_REFRESH_TOKEN`       | OAuth 2.0 refresh token                 | Yes            |
 | `GMAIL_USER_EMAIL`          | Gmail address to monitor                | Yes            |
+| `PUBSUB_TOPIC_NAME`         | Pub/Sub topic Gmail publishes to (`projects/<project>/topics/<topic>`) | Yes |
 | `PUBSUB_SERVICE_ACCOUNT_EMAIL` | Pub/Sub OIDC service account email   | Yes (prod)     |
 | `SENTRY_DSN`                | Sentry project DSN (errors + monitoring) | No (optional)  |
 | `NGROK_AUTHTOKEN`           | ngrok authentication token              | Local dev only |
@@ -120,6 +121,41 @@ rules:
 
 - `label` — creates the label if needed and applies it to the email
 - `archive` — removes the email from the inbox
+
+## Python Service (migration in progress)
+
+A Python port lives in [`python/`](python/) and runs beside the C# service until cutover
+(see [the migration plan](docs/migration-plan.md)). Production still runs the C# build.
+
+Prerequisites: [uv](https://docs.astral.sh/uv/) (`brew install uv`) and Docker for integration tests.
+
+| Command                     | Description                                               |
+| --------------------------- | --------------------------------------------------------- |
+| `task py:sync`              | Install Python dependencies                               |
+| `task py:run`               | Run the Python app on port 5000 using `.env` and `config.yaml` |
+| `task py:lint` / `py:format`| Check or apply ruff lint and formatting                   |
+| `task py:typecheck`         | Run mypy in strict mode                                   |
+| `task py:test:unit`         | Run unit tests                                            |
+| `task py:test:integration`  | Run WireMock-backed integration tests (requires Docker)   |
+| `task py:test:contract`     | Run the black-box contract suite against `CONTRACT_TARGET_URL` |
+| `task py:quality`           | Lint, type-check, and unit tests with 65% coverage gate   |
+| `task py:docker:build`      | Build the `linux/amd64` image from `docker/Dockerfile.python` |
+
+`docker compose --profile python up app-python` starts the Python build on `127.0.0.1:5001`
+beside the C# service. It uses the same environment variables. The Python build also accepts:
+
+- `EMAIL_LABELER_CONFIG`: path to the rules file (default `config.yaml`, `/app/config.yaml` in the image)
+- `WatchRenewal__IntervalDays` and `WatchRenewal__HealthGraceHours`: renewal timing (defaults 6 and 12)
+
+The `Python` GitHub workflow runs quality, integration, and contract checks. On `main` it
+publishes `ghcr.io/<owner>/email-labeler:sha-<commit>`.
+
+## Engineering Documentation
+
+- [Current C# behavior and parity inventory](docs/current-behavior.md)
+- [Python migration and cutover plan](docs/migration-plan.md)
+- [Domain glossary](GLOSSARY.md)
+- [Architecture decisions, guides and runbooks](https://linear.app/huginn-and-muninn/project/email-labler-590507632b34) (Linear project documents; see the `project-docs` skill in `.agent/skills/` for what goes where; `.claude/skills` is a symlink to it)
 
 ## Production Deployment
 

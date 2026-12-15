@@ -82,6 +82,74 @@ tasks:
       - task: build
       - task: test:coverage
 
+  py:sync:
+    desc: Install Python dependencies (uv)
+    dir: python
+    cmds:
+      - uv sync --frozen
+
+  py:lint:
+    desc: Python lint and format check
+    dir: python
+    cmds:
+      - uv run ruff check .
+      - uv run ruff format --check .
+
+  py:format:
+    desc: Apply Python formatting and safe lint fixes
+    dir: python
+    cmds:
+      - uv run ruff format .
+      - uv run ruff check --fix .
+
+  py:typecheck:
+    desc: Run mypy (strict) on the Python service and tests
+    dir: python
+    cmds:
+      - uv run mypy src tests
+
+  py:test:unit:
+    desc: Run Python unit tests
+    dir: python
+    cmds:
+      - uv run pytest
+
+  py:test:integration:
+    desc: Run Python integration tests against WireMock (requires Docker)
+    dir: python
+    cmds:
+      - uv run pytest -m integration
+
+  py:test:contract:
+    desc: Run the black-box contract suite against CONTRACT_TARGET_URL
+    dir: python
+    cmds:
+      - uv run pytest -m contract
+
+  py:test:coverage:
+    desc: Run Python unit tests with coverage and enforce the 65% threshold
+    dir: python
+    cmds:
+      - uv run pytest --cov --cov-report=term --cov-report=xml
+
+  py:run:
+    desc: Start the Python app locally on port 5000 (reads ../.env and ../config.yaml)
+    dir: python
+    cmds:
+      - uv run --env-file ../.env env EMAIL_LABELER_CONFIG=../config.yaml uvicorn --factory email_labeler.main:app_from_environment --port 5000
+
+  py:docker:build:
+    desc: Build the Python Docker image (linux/amd64)
+    cmds:
+      - docker build --platform linux/amd64 -f docker/Dockerfile.python -t email-labeler-python python
+
+  py:quality:
+    desc: Run the full Python quality suite (lint, types, unit tests with coverage)
+    cmds:
+      - task: py:lint
+      - task: py:typecheck
+      - task: py:test:coverage
+
   cert:issue:
     desc: Issue Let's Encrypt certificate (one-time)
     cmds:

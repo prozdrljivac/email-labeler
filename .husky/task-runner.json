@@ -5,21 +5,32 @@
       "name": "clean-coverage",
       "group": "pre-push",
       "command": "rm",
-      "args": ["-rf", "TestResults"],
+      "args": [
+        "-rf",
+        "TestResults"
+      ],
       "order": 1
     },
     {
       "name": "format-check",
       "group": "pre-push",
       "command": "dotnet",
-      "args": ["format", "EmailLabeler.slnx", "--verify-no-changes"],
+      "args": [
+        "format",
+        "EmailLabeler.slnx",
+        "--verify-no-changes"
+      ],
       "order": 2
     },
     {
       "name": "build",
       "group": "pre-push",
       "command": "dotnet",
-      "args": ["build", "EmailLabeler.slnx", "--no-restore"],
+      "args": [
+        "build",
+        "EmailLabeler.slnx",
+        "--no-restore"
+      ],
       "order": 3
     },
     {
@@ -50,6 +61,15 @@
         "minimumCoverageThresholds:lineCoverage=65"
       ],
       "order": 5
+    },
+    {
+      "name": "python-quality",
+      "group": "pre-push",
+      "command": "task",
+      "args": [
+        "py:quality"
+      ],
+      "order": 6
     }
   ]
 }
