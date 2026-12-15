@@ -1,7 +1,5 @@
 name: CI
 
-# Runs on pull requests. On main it is called by deploy.yml, which deploys only
-# after these jobs pass; the image job then also publishes to GHCR.
 on:
   pull_request:
   workflow_call:
