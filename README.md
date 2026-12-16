@@ -4,7 +4,7 @@ A self-hosted Gmail webhook service that automatically labels and archives incom
 
 ## Prerequisites
 
-- Python 3.13 and [uv](https://docs.astral.sh/uv/) (`brew install uv`)
+- Python 3.14 and [uv](https://docs.astral.sh/uv/) (`brew install uv`)
 - [Docker](https://docs.docker.com/get-docker/) and Docker Compose
 - [Task](https://taskfile.dev/) (`brew install go-task`)
 - [ngrok](https://ngrok.com/) (local dev only — `brew install ngrok/ngrok/ngrok`)
@@ -49,22 +49,7 @@ If the app logs `Gmail credentials rejected`, re-mint `GMAIL_REFRESH_TOKEN` as d
 
 ## Available Commands
 
-| Command                 | Description                                                 |
-| ----------------------- | ----------------------------------------------------------- |
-| `task sync`             | Install dependencies                                        |
-| `task run`              | Run the app on port 5000 using `.env` and `config.yaml`     |
-| `task ngrok`            | Expose port 5000 through ngrok                              |
-| `task lint` / `format`  | Check or apply ruff lint and formatting                     |
-| `task typecheck`        | Run mypy in strict mode                                     |
-| `task test:unit`        | Run unit tests                                              |
-| `task test:integration` | Run WireMock-backed integration tests (requires Docker)     |
-| `task test:contract`    | Run the black-box contract suite against `CONTRACT_TARGET_URL` |
-| `task test:coverage`    | Run unit tests with coverage (65% threshold)                |
-| `task quality`          | Lint, type-check, and unit tests with coverage (pre-push)   |
-| `task docker:build`     | Build the `linux/amd64` image                               |
-| `task docker:up` / `docker:down` | Start or stop app + nginx + certbot (production layout) |
-| `task hooks:install`    | Enable the repo's git hooks                                 |
-| `task setup:gmail`      | List the setup guides                                       |
+Run `task --list` to see every task with its description.
 
 ## Architecture
 
@@ -106,20 +91,21 @@ rules:
       - type: label
         label: "Newsletters"
 
-  # Label and archive emails matching a subject pattern
+  # Label and archive alerts
   - match:
-      subject: "weekly digest"
+      from: "alerts@example.com"
     actions:
       - type: label
-        label: "Digests"
+        label: "Alerts"
       - type: archive
 ```
 
 **Match fields:**
 
 - `from` — matches against the sender's `From` header (case-insensitive substring match)
-- `subject` — accepted in the file but **not matched yet** (HUG-125); a rule with only
-  `subject` matches nothing
+
+Keys are lowercase. An unknown or wrongly cased key (for example `Match:` or `subject:`,
+which is not supported yet, see HUG-125) stops the app at startup with an error.
 
 **Action types:**
 
@@ -166,8 +152,8 @@ Health and monitoring are layered so each failure mode has a distinct signal:
     last successful renewal is older than `WatchRenewal__IntervalDays` +
     `WatchRenewal__HealthGraceHours` (defaults: 6 days + 12 hours).
 - **`GET /health/live`** — liveness check. Runs no dependency checks, so it stays `200`
-  whenever the process is serving HTTP. Used by the Docker `HEALTHCHECK` (and mirrored in
-  `docker-compose.yml`) so a Gmail outage does not mark the container itself unhealthy.
+  whenever the process is serving HTTP. Used by the Docker `HEALTHCHECK` in `docker/Dockerfile`
+  (which Compose also uses) so a Gmail outage does not mark the container itself unhealthy.
 
 ### Alerting via Sentry (single service)
 

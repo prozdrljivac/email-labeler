@@ -49,7 +49,7 @@ async def labler(request: Request) -> Response:
         if not isinstance(decoded, dict):
             raise ValueError("notification data is not a JSON object")
         notification = GmailNotification.from_json_object(decoded)
-    except (binascii.Error, UnicodeDecodeError, ValueError, ValidationError):
+    except binascii.Error, UnicodeDecodeError, ValueError, ValidationError:
         logger.warning("Failed to decode Pub/Sub notification data", exc_info=True)
         return Response(status_code=400)
 

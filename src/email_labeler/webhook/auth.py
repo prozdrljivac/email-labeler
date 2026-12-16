@@ -32,7 +32,7 @@ class GoogleTokenValidator:
                 self._request,
                 None,
             )
-        except (ValueError, google.auth.exceptions.GoogleAuthError):
+        except ValueError, google.auth.exceptions.GoogleAuthError:
             return False
         email = payload.get("email")
         return isinstance(email, str) and email.lower() == expected_email.lower()

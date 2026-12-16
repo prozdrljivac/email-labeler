@@ -5,17 +5,16 @@ description = "Rule-based Gmail labeling service driven by Pub/Sub push notifica
 authors = [
     { name = "Petar Cevriz", email = "pcevriz95@gmail.com" }
 ]
-requires-python = ">=3.13"
+requires-python = ">=3.14"
 dependencies = [
     "fastapi>=0.168.1",
-    "google-auth>=2.63.6",
+    "google-auth>=2.63.7",
     "httpx>=0.29.0",
     "pydantic>=2.14.4",
-    "pydantic-settings>=2.16.4",
     "pyyaml>=6.0.5",
     "requests>=2.34.2",
     "sentry-sdk>=3.1.0",
-    "uvicorn[standard]>=0.57.0",
+    "uvicorn[standard]>=0.58.0",
 ]
 
 [build-system]
@@ -32,13 +31,13 @@ dev = [
     "respx>=0.23.1",
     "ruff>=0.17.7",
     "testcontainers>=4.15.0",
-    "types-pyyaml>=6.0.12.20261206",
+    "types-pyyaml>=6.0.12.20261216",
     "types-requests>=2.33.0.20261030",
 ]
 
 [tool.ruff]
 line-length = 100
-target-version = "py313"
+target-version = "py314"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "ASYNC", "PT", "S", "N"]
@@ -49,7 +48,7 @@ ignore = ["S101"]
 
 [tool.mypy]
 strict = true
-python_version = "3.13"
+python_version = "3.14"
 mypy_path = "src"
 plugins = ["pydantic.mypy"]
 
