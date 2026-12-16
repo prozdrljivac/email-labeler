@@ -1,4 +1,4 @@
-"""Domain model: emails, rules, conditions and actions (mirrors EmailLabeler.Domain)."""
+"""Domain model: emails, rules, conditions and actions."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ class ActionType(StrEnum):
 
 
 class _Model(BaseModel):
-    model_config = ConfigDict(populate_by_name=True, extra="ignore", frozen=True)
+    model_config = ConfigDict(populate_by_name=True, extra="forbid", frozen=True)
 
 
 class MatchCondition(_Model):

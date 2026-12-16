@@ -6,10 +6,9 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
 import yaml
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 from email_labeler.domain import ActionType, Rule
 
@@ -66,6 +65,8 @@ def validate_gmail_config(config: GmailConfig) -> list[str]:
 class RulesConfig(BaseModel):
     """The `rules:` list from config.yaml."""
 
+    model_config = ConfigDict(extra="forbid")
+
     rules: list[Rule] = []
 
 
@@ -86,15 +87,6 @@ def validate_rules_config(config: RulesConfig) -> list[str]:
     return errors
 
 
-def _lower_keys(value: Any) -> Any:
-    # .NET configuration binding is case-insensitive; mirror that for YAML keys.
-    if isinstance(value, dict):
-        return {str(k).lower(): _lower_keys(v) for k, v in value.items()}
-    if isinstance(value, list):
-        return [_lower_keys(v) for v in value]
-    return value
-
-
 def parse_rules_yaml(text: str) -> RulesConfig:
     """Parse and structurally validate rules YAML; raises ConfigurationError."""
     try:
@@ -103,7 +95,6 @@ def parse_rules_yaml(text: str) -> RulesConfig:
         raise ConfigurationError([f"config.yaml is not valid YAML: {ex}"]) from ex
     if not isinstance(raw, dict):
         raise ConfigurationError(["config.yaml must be a mapping with a 'rules' key."])
-    raw = _lower_keys(raw)
     if raw.get("rules") is None:
         raw["rules"] = []
     try:
@@ -151,7 +142,7 @@ class RulesProvider:
         if mtime is not None and mtime != self._mtime:
             try:
                 self._current = parse_rules_yaml(self._path.read_text(encoding="utf-8"))
-            except (OSError, ConfigurationError):
+            except OSError, ConfigurationError:
                 return self._current
             self._mtime = mtime
         return self._current

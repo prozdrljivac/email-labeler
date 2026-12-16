@@ -155,6 +155,7 @@ Recorded during the port; each is intentional or does not affect a known consume
 
 - **Auth before body parsing.** C# binds the Pub/Sub envelope before the bearer-token filter, so an unauthenticated malformed body gets `400`. Python checks the token first and returns `401`.
 - **Malformed envelopes.** A body without `message.data` returns `400` in Python; C# can fail with `500` when `message` is missing.
+- **Config key case.** `config.yaml` keys must be lowercase (`rules`, `match`, `from`, `actions`, `type`, `label`). C# bound them case-insensitively and ignored unknown keys (such as `subject`); Python refuses to start on a wrongly cased or unknown key.
 - **Log shape.** Python logs use the same JSON keys (`Timestamp`, `EventId`, `LogLevel`, `Category`, `Message`, `Exception`), but they have no `State` object, `EventId` is always `0`, and exceptions are Python tracebacks. Uvicorn access logs replace ASP.NET hosting logs.
 - **Health `error` text.** The `error` field holds the Python exception message, which is worded differently from `GoogleApiException`.
 - **Broken rules on reload.** If an edited `config.yaml` no longer parses, Python keeps serving the previous Rules snapshot.

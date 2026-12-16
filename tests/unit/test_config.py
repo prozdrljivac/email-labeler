@@ -83,9 +83,20 @@ def test_archive_action_has_null_label() -> None:
     assert result.rules[0].actions[0].label is None
 
 
-def test_keys_are_case_insensitive() -> None:
-    result = parse_rules_yaml("Rules:\n  - Match: {From: x}\n    Actions: [{Type: archive}]\n")
-    assert result.rules[0].match.from_ == "x"
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Rules:\n  - match: {from: x}\n    actions: [{type: archive}]\n",
+        "rules:\n  - Match: {from: x}\n    actions: [{type: archive}]\n",
+        "rules:\n  - match: {From: x}\n    actions: [{type: archive}]\n",
+        "rules:\n  - match: {subject: x}\n    actions: [{type: archive}]\n",
+    ],
+)
+def test_unknown_or_wrongly_cased_keys_are_rejected(tmp_path: Path, text: str) -> None:
+    path = tmp_path / "config.yaml"
+    path.write_text(text)
+    with pytest.raises(ConfigurationError):
+        load_rules(path)
 
 
 def test_unknown_action_type_is_a_configuration_error() -> None:
