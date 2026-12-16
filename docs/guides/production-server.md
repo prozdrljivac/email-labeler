@@ -82,7 +82,7 @@ COMPOSE_PROJECT_NAME=email-labler docker compose run --rm --entrypoint certbot c
 COMPOSE_PROJECT_NAME=email-labler docker compose exec nginx nginx -s reload
 ```
 
-From then on the `certbot` container runs `certbot renew` every 12 hours. nginx does not reload by itself after a renewal yet (see "TLS Certificate Renewal" in `TODO.md`), so reload it as above after the certificate renews, or at least every 60 days.
+From then on the `certbot` container runs `certbot renew` every 12 hours. nginx does not reload by itself after a renewal yet, so reload it as above after the certificate renews, or at least every 60 days.
 
 ### 9. Point Pub/Sub at production
 

@@ -1,5 +1,32 @@
-# The image only needs the project metadata and the source.
-*
-!pyproject.toml
-!uv.lock
-!src/
+# secrets and local config
+.env
+config.yaml
+
+# version control and tooling
+.git/
+.github/
+.husky/
+.agent/
+.claude/
+.idea/
+.vscode/
+
+# Python environment and caches
+.venv/
+**/__pycache__/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# not needed in the image
+tests/
+docs/
+scripts/
+docker/
+*.md
+Taskfile.yml
+docker-compose.yml
+config.example.yaml
