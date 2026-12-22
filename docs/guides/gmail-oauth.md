@@ -22,7 +22,7 @@ The app acts as one Gmail user. It needs an OAuth client and a long-lived refres
 1. Open **APIs & Services → OAuth consent screen** (Google Auth Platform).
 2. User type: **External** (or **Internal** if the mailbox is in your Google Workspace organization).
 3. Fill in the app name and support email. Add the scope `https://www.googleapis.com/auth/gmail.modify`.
-4. Set the publishing status to **In production**.
+4. For an External app, open **Audience** and select **Publish app**, so that the status is **In production**.
 
 > Do not leave the app in **Testing**. Refresh tokens issued to apps in Testing expire after about 7 days, and the service then logs `Google rejected the credentials`. An unverified app in production shows a "Google hasn't verified this app" warning when you authorize; that is expected for a personal app and you can continue past it.
 
@@ -66,7 +66,7 @@ Start the app and call `GET /health`. The `gmail` check should be `healthy` with
 
 | Symptom | Fix |
 | --- | --- |
-| `Google rejected the credentials` in the log, the webhook answers `503` | The refresh token expired or was revoked. Check the consent screen is **In production**, mint a new token (step 4), update `GMAIL_REFRESH_TOKEN` and restart. |
+| `token refresh refused` or `Google rejected the credentials` in the log, or `/health` says "Google rejects the credentials" | The refresh token expired or was revoked. Check the consent screen is **In production**, mint a new token (step 4), update `GMAIL_REFRESH_TOKEN` and restart. |
 | The minting command prints `None` | Google only returns a refresh token on first consent. The command forces consent with `prompt='consent'`; if it still prints `None`, remove the app at <https://myaccount.google.com/permissions> and run it again. |
-| `HTTP 403` from Gmail in the log | The token was minted with a narrower scope. Mint a new one with `gmail.modify`. |
+| `HTTP 403` from Gmail in the log | On `/watch`, see [Pub/Sub](pubsub.md#troubleshooting). Otherwise the token was minted with a narrower scope. Mint a new one with `gmail.modify`. |
 | `Notification ignored: it is for another mailbox` in the log | `GMAIL_USER_EMAIL` is not the account you signed in with. |

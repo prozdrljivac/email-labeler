@@ -12,12 +12,16 @@ Gmail publishes mailbox changes to a Pub/Sub topic, and Pub/Sub pushes them to `
 
 ## Steps
 
+Run all steps in the same terminal, because they share the variables from step 1.
+
 ### 1. Set the names
+
+`SERVICE_HOST` is the host name only, without `https://`.
 
 ```bash
 export PROJECT_ID=<your-project-id>
-export HOST=<host>
-export AUDIENCE="https://$HOST/webhook"
+export SERVICE_HOST=<host>
+export AUDIENCE="https://$SERVICE_HOST/webhook"
 export PUSH_ACCOUNT="email-labeler-push@$PROJECT_ID.iam.gserviceaccount.com"
 gcloud config set project "$PROJECT_ID"
 ```
@@ -36,7 +40,13 @@ gcloud pubsub topics add-iam-policy-binding gmail \
 It needs no roles and no key. Pub/Sub's own service agent creates the tokens for it.
 
 ```bash
+gcloud services enable iam.googleapis.com
 gcloud iam service-accounts create email-labeler-push --display-name="Email Labeler push"
+```
+
+A new account can take a minute to become usable. If the next command does not find it, wait and repeat.
+
+```bash
 PROJECT_NUMBER=$(gcloud projects describe "$PROJECT_ID" --format="value(projectNumber)")
 gcloud iam service-accounts add-iam-policy-binding "$PUSH_ACCOUNT" \
   --member="serviceAccount:service-$PROJECT_NUMBER@gcp-sa-pubsub.iam.gserviceaccount.com" \
@@ -48,7 +58,7 @@ gcloud iam service-accounts add-iam-policy-binding "$PUSH_ACCOUNT" \
 ```bash
 gcloud pubsub subscriptions create email-labeler \
   --topic=gmail \
-  --push-endpoint="https://$HOST/webhook" \
+  --push-endpoint="https://$SERVICE_HOST/webhook" \
   --push-auth-service-account="$PUSH_ACCOUNT" \
   --push-auth-token-audience="$AUDIENCE" \
   --ack-deadline=60 \
@@ -76,8 +86,9 @@ PUBSUB_AUDIENCE=https://<host>/webhook
 
 | Symptom | Fix |
 | --- | --- |
-| `Watch renewal failed` with `HTTP 403` | Gmail may not publish to the topic: repeat step 2. An organization policy for domain-restricted sharing can also block that account. |
-| `Watch renewal failed` with `HTTP 400` | Check `PUBSUB_TOPIC_NAME`. The topic must be in the project that owns the OAuth client. |
+| `Watch renewal failed` with `token refresh refused` | The Gmail credentials are wrong or expired, see [Gmail OAuth](gmail-oauth.md#troubleshooting). |
+| `Watch renewal failed` with `/watch: HTTP 403` | Gmail may not publish to the topic: repeat step 2. An organization policy for domain-restricted sharing can also block that account. |
+| `Watch renewal failed` with `/watch: HTTP 400` or `/watch: not found` | Check `PUBSUB_TOPIC_NAME`. The topic must be in the project that owns the OAuth client. |
 | `Push refused: wrong service account` | `PUBSUB_SERVICE_ACCOUNT_EMAIL` differs from the account in the subscription. |
 | `Push refused: InvalidValue` | `PUBSUB_AUDIENCE` differs from the audience in the subscription, character by character, or the clock is wrong. |
-| The watch is healthy, but no pushes arrive | Check that `https://<host>/webhook` answers `401` from outside, and the role of the service agent in step 3. |
+| The watch is healthy, but no pushes arrive | From outside, `curl -i -X POST https://<host>/webhook` must answer `401`. Then check the role of the service agent in step 3. |

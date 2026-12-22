@@ -15,7 +15,7 @@ Sentry tells you when mail is no longer being organized. It gets errors, a daily
 
 1. Create a project with the platform **Python**.
 2. Copy its DSN from **Project Settings → Client Keys (DSN)** and set it as `SENTRY_DSN`.
-3. Keep the default alert that notifies you about new issues.
+3. Keep the default alert for high priority issues. Issues from the cron and uptime monitors have high priority too.
 
 ### 2. Check the cron monitor
 
@@ -24,7 +24,7 @@ There is nothing to create. The first watch renewal creates the monitor `gmail-w
 ### 3. Create the uptime monitor
 
 1. Create an **Uptime** monitor for `https://<host>/health` with the method `GET` and an interval of 5 minutes.
-2. Set the timeout to 30 seconds, because the service waits up to 10 seconds for Gmail.
+2. Set the longest timeout offered, because the service waits up to 10 seconds for Gmail.
 3. Keep the default of 3 failures in a row, so that a restart does not alert you.
 
 `/health` answers `503` when Gmail, the watch or processing is unhealthy, which counts as a failure.
@@ -40,5 +40,5 @@ There is nothing to create. The first watch renewal creates the monitor `gmail-w
 | Symptom | Fix |
 | --- | --- |
 | `SENTRY_DSN: not a Sentry DSN` at startup | Copy the DSN again, including `https://`. |
-| No check-in appears | Check that `SENTRY_DSN` is set, and look for `Watch renewal failed` in the log. |
+| No check-in appears | Check that `SENTRY_DSN` is set and that the service can reach Sentry. A failed renewal also checks in, as an error. |
 | The uptime monitor fails, but the service works | Open `https://<host>/health`. The check with the status `unhealthy` names the reason. |
