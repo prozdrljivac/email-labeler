@@ -177,6 +177,8 @@ async def test_unavailable_certificates_are_not_a_refusal(
 
     clock.now += 5
     await verifier.verify(f"Bearer {KEY.token()}")
+    with pytest.raises(InvalidTokenError):
+        await verifier.verify(f"Bearer {OTHER.token()}")
 
 
 async def test_a_fetch_that_times_out_is_not_repeated_at_once(
