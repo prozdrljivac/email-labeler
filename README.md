@@ -16,6 +16,8 @@ task hooks:install
 task quality
 ```
 
+The image tests need Docker and run separately: `task test:smoke` starts the image alone, and `task test:e2e` runs it against a fake Google in a second container. `task test:contract` compares the Google calls with the API descriptions Google publishes.
+
 Run `task --list` to see every task. `task run` starts the service with the variables from `.env`; copy `.env.example` to create it.
 
 ## How it works
@@ -39,6 +41,15 @@ The Gmail watch is renewed at startup and every day, or every 15 minutes while t
 | `GET /health/live` | The process runs |
 | `GET /health/ready` | The database can be used; `503` if not |
 | `GET /health` | Checks Gmail, the watch and recent processing; `503` if one is unhealthy. For monitoring, not for restarts |
+
+## Deployment
+
+Every push to `main` publishes the tested image `ghcr.io/prozdrljivac/email-labeler:sha-<commit>` for `linux/amd64`. The "Publish image" job prints its digest.
+
+- It listens on port 8000 and runs as user and group `10001`. The root file system can be read-only.
+- Mount the rules at `/config/config.yaml` and a writable volume at `/data`. Mount the directory, not the single file, so that edits arrive.
+- Run one replica at a time.
+- Only `/webhook` and `/health` need to be reachable from outside.
 
 ## Configuration
 

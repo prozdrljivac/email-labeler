@@ -115,6 +115,26 @@ async def test_search_reads_every_page(client: GmailClient, gmail: FakeGmail) ->
     assert await client.search("in:inbox newer_than:7d") == ["m4", "m3", "m2", "m1", "m0"]
 
 
+async def test_search_asks_for_the_largest_page_gmail_allows(gmail: FakeGmail) -> None:
+    sizes = []
+
+    def record(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path.endswith("/messages"):
+            sizes.append(request.url.params["maxResults"])
+        return gmail(request)
+
+    async with httpx2.AsyncClient(transport=httpx2.MockTransport(record)) as http:
+        client = GmailClient(
+            http,
+            client_id="client-id",
+            client_secret="client-secret",
+            refresh_token="refresh-token",
+        )
+        await client.search("in:inbox newer_than:7d")
+
+    assert sizes == ["500"]
+
+
 async def test_search_without_results(client: GmailClient) -> None:
     assert await client.search("in:inbox newer_than:7d") == []
 
