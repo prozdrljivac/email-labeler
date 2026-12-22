@@ -107,6 +107,28 @@ def test_an_unusable_file_is_rejected_with_the_location(
     assert location in str(caught.value)
 
 
+def test_excessive_nesting_is_rejected(path: Path) -> None:
+    path.write_text("[" * 100_000)
+
+    with pytest.raises(RulesError, match="invalid YAML"):
+        RuleBook(path)
+
+
+def test_unquoted_numbers_and_dates_are_text(path: Path) -> None:
+    write(path, rule("x", "{type: label, label: 2025}", "{type: label, label: 2026-02-30}"))
+
+    labels = [LabelAction(type="label", label=name) for name in ("2025", "2026-02-30")]
+    assert list(RuleBook(path).current().actions_for("x")) == labels
+
+
+def test_spaces_in_the_sender_condition_count(path: Path) -> None:
+    write(path, rule("Ann ", LABEL_NEWS))
+    rules = RuleBook(path).current()
+
+    assert rules.actions_for("Ann Lee <a@example.com>")
+    assert not rules.actions_for("Annette <b@example.com>")
+
+
 def test_a_missing_file_is_rejected(path: Path) -> None:
     with pytest.raises(RulesError, match="cannot read"):
         RuleBook(path)
@@ -124,6 +146,11 @@ def test_a_file_that_is_not_text_is_rejected(path: Path) -> None:
     [
         "rules:\n  - Match: {from: friend@example.com}\n    actions: [{type: archive}]\n",
         'rules:\n  - match: {from: "friend@example.com}\n',
+        "rules:\n  - match: {friend@example.com: x}\n    actions: [{type: archive}]\n",
+        "rules:\n" + rule("x", "{type: friend@example.com}"),
+        "rules:\n  - match: {from: *friend@example.com}\n",
+        "rules:\n  - match: {from: &friend a, from: !friend@example.com b}\n",
+        'rules: !!int "friend@example.com"\n',
     ],
 )
 def test_errors_do_not_reveal_addresses(path: Path, text: str) -> None:
@@ -144,6 +171,51 @@ def test_an_edited_file_applies_to_the_next_read(path: Path) -> None:
     assert book.current().actions_for("a@news.com") == {ARCHIVE: 0}
 
 
+def test_an_edit_of_the_same_length_applies(path: Path) -> None:
+    write(path, rule("@news.com", LABEL_NEWS))
+    book = RuleBook(path)
+    before = path.stat()
+
+    write(path, rule("@news.com", LABEL_WORK))
+    os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns + 1_000_000_000))
+
+    assert book.current().actions_for("a@news.com") == {LabelAction(type="label", label="Work"): 0}
+
+
+@pytest.mark.parametrize("during", ["startup", "reload"])
+def test_an_edit_made_during_a_load_applies_to_the_next_read(
+    path: Path, monkeypatch: pytest.MonkeyPatch, during: str
+) -> None:
+    read_text = Path.read_text
+
+    def read_then_edit(self: Path, encoding: str) -> str:
+        text = read_text(self, encoding)
+        monkeypatch.undo()
+        write(path, rule("@news.com", "{type: archive}"))
+        return text
+
+    write(path, rule("@news.com", LABEL_NEWS))
+    if during == "startup":
+        monkeypatch.setattr(Path, "read_text", read_then_edit)
+        book = RuleBook(path)
+    else:
+        book = RuleBook(path)
+        write(path, rule("@news.com", LABEL_NEWS), rule("@other.com", LABEL_NEWS))
+        monkeypatch.setattr(Path, "read_text", read_then_edit)
+        book.current()
+
+    assert book.current().actions_for("a@news.com") == {ARCHIVE: 0}
+
+
+def test_an_unknown_key_is_the_only_problem_reported(path: Path) -> None:
+    write(path, "  - {Match: {from: x}, match: {from: x}, actions: [{type: archive}]}\n")
+
+    with pytest.raises(RulesError) as caught:
+        RuleBook(path)
+
+    assert str(caught.value) == f"{path}: rules.0.Match: Extra inputs are not permitted"
+
+
 def test_a_file_replaced_through_a_symlink_applies(tmp_path: Path, path: Path) -> None:
     """Kubernetes updates a mounted ConfigMap by switching a symlink."""
     old, new = tmp_path / "old.yaml", tmp_path / "new.yaml"
@@ -159,19 +231,41 @@ def test_a_file_replaced_through_a_symlink_applies(tmp_path: Path, path: Path) -
     assert book.current().actions_for("a@news.com") == {LabelAction(type="label", label="Work"): 0}
 
 
-@pytest.mark.parametrize("break_file", [lambda p: p.write_text("Rules: []"), Path.unlink])
 def test_a_broken_edit_keeps_the_last_good_rules_and_logs_once(
-    path: Path, caplog: pytest.LogCaptureFixture, break_file: object
+    path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     write(path, rule("@news.com", LABEL_NEWS))
     book = RuleBook(path)
-    assert callable(break_file)
-    break_file(path)
+    path.write_text("Rules: []")
 
     for _ in range(2):
         assert book.current().actions_for("a@news.com") == {NEWS: 0}
 
     assert [record.levelno for record in caplog.records] == [logging.ERROR]
+    assert "Rules: Extra inputs are not permitted" in caplog.text
+
+
+def test_a_deleted_file_keeps_the_last_good_rules(
+    path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    write(path, rule("@news.com", LABEL_NEWS))
+    book = RuleBook(path)
+    path.unlink()
+
+    assert book.current().actions_for("a@news.com") == {NEWS: 0}
+    assert "cannot read" in caplog.text
+
+
+def test_an_edit_that_was_unreadable_at_first_applies_once_readable(path: Path) -> None:
+    write(path, rule("@news.com", LABEL_NEWS))
+    book = RuleBook(path)
+    write(path, rule("@news.com", "{type: archive}"))
+    path.chmod(0)
+    assert book.current().actions_for("a@news.com") == {NEWS: 0}
+
+    path.chmod(0o600)
+
+    assert book.current().actions_for("a@news.com") == {ARCHIVE: 0}
 
 
 def test_a_repaired_file_applies_after_a_broken_edit(path: Path) -> None:

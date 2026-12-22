@@ -78,6 +78,7 @@ def test_every_problem_is_reported_at_once(monkeypatch: pytest.MonkeyPatch) -> N
         ("PUBSUB_TOPIC_NAME", "projects/demo"),
         ("PUBSUB_TOPIC_NAME", "projects/demo/topics/"),
         ("PUBSUB_TOPIC_NAME", "x/projects/demo/topics/gmail"),
+        ("PUBSUB_TOPIC_NAME", "projects/demo/topics/gmail/extra"),
         ("RESCAN_DAYS", "0"),
         ("RESCAN_DAYS", "a week"),
     ],
@@ -87,6 +88,12 @@ def test_invalid_value_is_rejected(monkeypatch: pytest.MonkeyPatch, name: str, v
 
     with pytest.raises(SettingsError, match=rf"^{name}: "):
         load_settings()
+
+
+def test_surrounding_whitespace_is_removed(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GMAIL_CLIENT_SECRET", " client-secret\n")
+
+    assert load_settings().gmail_client_secret.get_secret_value() == "client-secret"
 
 
 def test_one_rescan_day_is_accepted(monkeypatch: pytest.MonkeyPatch) -> None:

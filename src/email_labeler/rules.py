@@ -1,27 +1,31 @@
 import logging
+import re
 from collections.abc import Hashable
 from pathlib import Path
 from typing import Annotated, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
+from pydantic_core import ErrorDetails
 
 logger = logging.getLogger(__name__)
-
-type NonEmptyStr = Annotated[str, Field(min_length=1)]
 
 
 class RulesError(Exception):
     """The rules file cannot be used."""
 
 
+class _UnreadableError(RulesError):
+    pass
+
+
 class _Strict(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=True)
+    model_config = ConfigDict(extra="forbid", frozen=True)
 
 
 class LabelAction(_Strict):
     type: Literal["label"]
-    label: NonEmptyStr
+    label: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
 class ArchiveAction(_Strict):
@@ -32,13 +36,14 @@ type Action = LabelAction | ArchiveAction
 
 
 class Match(_Strict):
-    sender: NonEmptyStr = Field(alias="from")
+    # Not trimmed: "Ann " must not start matching "Annette".
+    sender: str = Field(alias="from", pattern=r"\S")
 
 
 class Rule(_Strict):
     match: Match
     actions: Annotated[
-        tuple[Annotated[LabelAction | ArchiveAction, Field(discriminator="type")], ...],
+        list[Annotated[LabelAction | ArchiveAction, Field(discriminator="type")]],
         Field(min_length=1),
     ]
 
@@ -47,7 +52,7 @@ class Rule(_Strict):
 
 
 class RuleSet(_Strict):
-    rules: Annotated[tuple[Rule, ...], Field(min_length=1)]
+    rules: Annotated[list[Rule], Field(min_length=1)]
 
     def actions_for(self, sender: str) -> dict[Action, int]:
         """Map each distinct action to the index of the first rule that asks for it."""
@@ -71,13 +76,16 @@ class RuleBook:
         # Read before the content, so an edit made during the load is picked up next time.
         version = self._file_version()
         if version != self._version:
-            self._version = version
             try:
                 self._rules = _load(self._path)
-            except RulesError as error:
-                logger.error("Rules file rejected, keeping the last good rules: %s", error)
-            else:
                 logger.info("Rules reloaded")
+            except _UnreadableError as error:
+                # The new content was never seen, so the next call has to try again.
+                version = self._version
+                logger.error("Keeping the last good rules: %s", error)
+            except RulesError as error:
+                logger.error("Keeping the last good rules: %s", error)
+            self._version = version
         return self._rules
 
     def _file_version(self) -> tuple[int, int, int] | None:
@@ -88,37 +96,53 @@ class RuleBook:
         return stat.st_ino, stat.st_mtime_ns, stat.st_size
 
 
-class _UniqueKeyLoader(yaml.SafeLoader):
-    """Rejects repeated keys, which YAML would otherwise silently drop."""
+class _RepeatedKeyError(yaml.MarkedYAMLError):
+    pass
+
+
+class _Loader(yaml.BaseLoader):
+    """Keeps every value as text and rejects repeated keys, which YAML would silently drop."""
 
     def construct_mapping(
         self, node: yaml.MappingNode, deep: bool = False
     ) -> dict[Hashable, object]:
         mapping: dict[Hashable, object] = super().construct_mapping(node, deep=deep)
         if len(mapping) != len(node.value):
-            raise yaml.constructor.ConstructorError(
-                problem="repeated key", problem_mark=node.start_mark
-            )
+            raise _RepeatedKeyError(problem_mark=node.start_mark)
         return mapping
 
 
 def _load(path: Path) -> RuleSet:
-    # Messages name the location only: the file's values contain people's addresses.
+    # The file contains people's addresses, and library errors quote parts of it.
+    # Only fixed texts, line numbers and plain key names may end up in a message.
     try:
-        content = yaml.load(path.read_text("utf-8"), _UniqueKeyLoader)  # noqa: S506
+        content = yaml.load(path.read_text("utf-8"), _Loader)  # noqa: S506
         return RuleSet.model_validate(content)
     except OSError as error:
-        raise RulesError(f"cannot read {path}: {error.strerror}") from None
+        raise _UnreadableError(f"cannot read {path}: {error.strerror}") from None
     except UnicodeDecodeError:
         raise RulesError(f"{path} is not UTF-8 text") from None
-    except yaml.YAMLError as error:
-        mark = getattr(error, "problem_mark", None)
-        where = f" at line {mark.line + 1}" if mark else ""
-        problem = getattr(error, "problem", None) or "invalid YAML"
-        raise RulesError(f"{path}: {problem}{where}") from None
+    except yaml.MarkedYAMLError as error:
+        problem = "repeated key" if isinstance(error, _RepeatedKeyError) else "invalid YAML"
+        line = f" near line {error.problem_mark.line + 1}" if error.problem_mark else ""
+        raise RulesError(f"{path}: {problem}{line}") from None
+    except yaml.YAMLError, RecursionError:
+        raise RulesError(f"{path}: invalid YAML") from None
     except ValidationError as error:
         problems = [
-            f"{'.'.join(map(str, detail['loc'])) or 'file'}: {detail['msg']}"
-            for detail in error.errors(include_input=False)
+            _describe(detail) for detail in error.errors(include_input=False, include_url=False)
         ]
         raise RulesError(f"{path}: {'; '.join(problems)}") from None
+
+
+def _describe(detail: ErrorDetails) -> str:
+    location = ".".join(
+        str(part) if isinstance(part, int) or re.fullmatch(r"[A-Za-z_]+", part) else "<key>"
+        for part in detail["loc"]
+    )
+    message = (
+        "Unknown action type, use label or archive"
+        if detail["type"] == "union_tag_invalid"
+        else detail["msg"]
+    )
+    return f"{location or 'file'}: {message}"
