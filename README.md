@@ -88,4 +88,8 @@ rules:
 - Every value is text, so quotes are only needed around special characters.
 - Keys are lowercase, and unknown or repeated keys are errors. An invalid file stops startup; an invalid edit is logged and the last good rules stay active.
 
-Setup guide: [Gmail OAuth](docs/guides/gmail-oauth.md).
+## Setup guides
+
+1. [Gmail OAuth](docs/guides/gmail-oauth.md)
+2. [Pub/Sub](docs/guides/pubsub.md)
+3. [Sentry](docs/guides/sentry.md)

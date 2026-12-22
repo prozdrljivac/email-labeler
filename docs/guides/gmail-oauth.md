@@ -24,7 +24,7 @@ The app acts as one Gmail user. It needs an OAuth client and a long-lived refres
 3. Fill in the app name and support email. Add the scope `https://www.googleapis.com/auth/gmail.modify`.
 4. Set the publishing status to **In production**.
 
-> Do not leave the app in **Testing**. Refresh tokens issued to apps in Testing expire after about 7 days, and the service then fails with `invalid_grant` and logs `Gmail credentials rejected`. An unverified app in production shows a "Google hasn't verified this app" warning when you authorize; that is expected for a personal app and you can continue past it.
+> Do not leave the app in **Testing**. Refresh tokens issued to apps in Testing expire after about 7 days, and the service then logs `Google rejected the credentials`. An unverified app in production shows a "Google hasn't verified this app" warning when you authorize; that is expected for a personal app and you can continue past it.
 
 ### 3. Create the OAuth client
 
@@ -56,17 +56,17 @@ GMAIL_REFRESH_TOKEN=<refresh-token>
 GMAIL_USER_EMAIL=<mailbox-address>
 ```
 
-Then set up Pub/Sub; the app also needs `PUBSUB_TOPIC_NAME` and `PUBSUB_SERVICE_ACCOUNT_EMAIL` to start.
+Then set up [Pub/Sub](pubsub.md); the service does not start without its variables.
 
 ## Verify
 
-Start the app and call `GET /health`. The `gmail` check should be `Healthy` with the description "Gmail API reachable and credentials valid."
+Start the app and call `GET /health`. The `gmail` check should be `healthy` with the detail "Gmail answers".
 
 ## Troubleshooting
 
 | Symptom | Fix |
 | --- | --- |
-| `invalid_grant` / `Gmail credentials rejected` in logs, webhook returns `503` | The refresh token expired or was revoked. Check the consent screen is **In production**, mint a new token (step 4), update `GMAIL_REFRESH_TOKEN` and restart. |
+| `Google rejected the credentials` in the log, the webhook answers `503` | The refresh token expired or was revoked. Check the consent screen is **In production**, mint a new token (step 4), update `GMAIL_REFRESH_TOKEN` and restart. |
 | The minting command prints `None` | Google only returns a refresh token on first consent. The command forces consent with `prompt='consent'`; if it still prints `None`, remove the app at <https://myaccount.google.com/permissions> and run it again. |
-| `403 insufficientPermissions` from Gmail | The token was minted with a narrower scope. Mint a new one with `gmail.modify`. |
-| `/health` gmail check `Unhealthy` with a 4xx | Check `GMAIL_USER_EMAIL` matches the account you signed in with. |
+| `HTTP 403` from Gmail in the log | The token was minted with a narrower scope. Mint a new one with `gmail.modify`. |
+| `Notification ignored: it is for another mailbox` in the log | `GMAIL_USER_EMAIL` is not the account you signed in with. |
