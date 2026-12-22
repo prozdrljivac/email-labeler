@@ -36,7 +36,7 @@ def test_the_service_starts_with_the_restrictions_of_the_deployment(service: Con
 
 
 def test_the_service_stops_quickly(service: Container) -> None:
-    docker("stop", "--time=5", service.id)
+    docker("stop", "--timeout=5", service.id)
 
     # 137 would mean that it ignored the request and was killed.
     assert docker("inspect", "--format={{.State.ExitCode}}", service.id).strip() in ("0", "143")
@@ -54,4 +54,4 @@ def test_a_missing_setting_stops_the_service_and_is_named(rules: Path, missing: 
     result = subprocess.run(command, capture_output=True, text=True, timeout=30)
 
     assert result.returncode == 1
-    assert missing in result.stderr
+    assert missing in result.stdout

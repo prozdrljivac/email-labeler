@@ -116,6 +116,20 @@ def test_a10_a_broken_rules_edit_keeps_the_last_good_rules(
     wait_until(lambda: "Keeping the last good rules" in google.sentry(), service.container)
 
 
+def test_errors_are_attributed_to_our_code_and_release(service: Service, google: Google) -> None:
+    google.receive("m1")
+    google.control("fail", path="/m1/modify", status=400, times=2)
+    assert service.notify() == 204
+    wait_until(lambda: "Message m1 cannot be organized" in google.sentry(), service.container)
+
+    lines = google.sentry().splitlines()
+    event = next(json.loads(line) for line in lines if "Message m1 cannot be organized" in line)
+
+    frames = event["threads"]["values"][0]["stacktrace"]["frames"]
+    assert "email_labeler.processor" in {frame["module"] for frame in frames if frame["in_app"]}
+    assert event["release"] == "e2e"
+
+
 def test_a14_nothing_personal_leaves_the_service(service: Service, google: Google) -> None:
     google.receive("m1", "Friend <friend@news.com>")
     google.receive("m2", "Friend <friend@news.com>")

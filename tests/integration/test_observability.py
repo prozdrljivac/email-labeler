@@ -14,7 +14,7 @@ from sentry_sdk.transport import Transport
 
 from email_labeler.observability import JsonFormatter, configure_logging, configure_sentry
 from tests.fake_gmail import FakeGmail
-from tests.fake_google import notification
+from tests.fake_google import FakeGoogle, notification
 from tests.integration.conftest import StartApp, wait_until
 
 PERSONAL = ("friend", "Secret plans", "owner@", "client-secret", "refresh-token", "access-1", "eyJ")
@@ -106,6 +106,23 @@ def test_a_failed_renewal_checks_in_as_an_error(
         wait_until(lambda: bool(sentry.check_ins()))
 
     assert [check_in["status"] for check_in in sentry.check_ins()] == ["error"]
+
+
+def test_google_gets_no_trace_headers(
+    sentry: Sent, app: TestClient, google: FakeGoogle, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    headers: set[str] = set()
+    answer = FakeGoogle.__call__
+
+    async def record(google: FakeGoogle, request: httpx2.Request) -> httpx2.Response:
+        headers.update(request.headers)
+        return await answer(google, request)
+
+    monkeypatch.setattr(FakeGoogle, "__call__", record)
+    notify(app)
+
+    assert "authorization" in headers
+    assert not headers & {"sentry-trace", "baggage"}
 
 
 def test_nothing_personal_reaches_the_logs_or_sentry(

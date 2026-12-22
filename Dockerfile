@@ -20,6 +20,8 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 FROM python
 RUN install --directory --owner=10001 --group=10001 /data
 COPY --from=build /app /app
+ARG REVISION=""
+ENV SENTRY_RELEASE=$REVISION
 USER 10001:10001
 EXPOSE 8000
 CMD ["/app/bin/email-labeler"]

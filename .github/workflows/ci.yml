@@ -8,7 +8,8 @@ on:
 permissions: {}
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # Every push to main gets its own run, because each publishes an image.
+  group: ci-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -123,7 +124,7 @@ jobs:
       - *uv
       - *install
       - name: Build
-        run: docker build --platform linux/amd64 --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" --label "org.opencontainers.image.revision=$GITHUB_SHA" --tag "$IMAGE" .
+        run: docker build --platform linux/amd64 --build-arg "REVISION=$GITHUB_SHA" --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" --label "org.opencontainers.image.revision=$GITHUB_SHA" --tag "$IMAGE" .
       - name: Smoke tests
         run: uv run pytest tests/smoke
       - name: End-to-end tests

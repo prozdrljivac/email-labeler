@@ -165,6 +165,7 @@ def start_service(
     )
     environment = ENVIRONMENT | {
         "SENTRY_DSN": "https://key@sentry.example.com/1",
+        "SENTRY_RELEASE": "e2e",
         "SSL_CERT_FILE": "/certificates/server.pem",
     }
 

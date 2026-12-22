@@ -14,9 +14,10 @@ RESTRICTED = ("--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges
 
 
 def docker(*arguments: str) -> str:
+    """Run a docker command and return its output, without Docker's own warnings."""
     result = subprocess.run(["docker", *arguments], capture_output=True, text=True, timeout=60)
     assert result.returncode == 0, result.stderr
-    return result.stdout + result.stderr
+    return result.stdout
 
 
 def share(directory: Path) -> Path:
@@ -36,7 +37,11 @@ class Container:
         return f"{scheme}://{address}"
 
     def logs(self) -> str:
-        return docker("logs", self.id)
+        command = ["docker", "logs", self.id]
+        result = subprocess.run(
+            command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
+        )
+        return result.stdout
 
 
 @contextmanager
