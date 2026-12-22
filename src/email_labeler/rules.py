@@ -133,11 +133,13 @@ def _load(path: Path) -> RuleSet:
             _describe(detail) for detail in error.errors(include_input=False, include_url=False)
         ]
         raise RulesError(f"{path}: {'; '.join(problems)}") from None
+    except ValueError:  # PyYAML lets this escape for impossible character escapes.
+        raise RulesError(f"{path}: invalid YAML") from None
 
 
 def _describe(detail: ErrorDetails) -> str:
     location = ".".join(
-        str(part) if isinstance(part, int) or re.fullmatch(r"[A-Za-z_]+", part) else "<key>"
+        str(part) if isinstance(part, int) or re.fullmatch(r"[A-Za-z0-9_-]+", part) else "<key>"
         for part in detail["loc"]
     )
     message = (

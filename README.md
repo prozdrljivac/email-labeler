@@ -52,6 +52,7 @@ rules:
 - Every matching rule applies, in file order. An action that several rules ask for runs once.
 - `label` creates the label when it does not exist. `archive` removes the email from the inbox.
 - Edits apply to the next notification without a restart.
+- Every value is text, so quotes are only needed around special characters.
 - Keys are lowercase, and unknown or repeated keys are errors. An invalid file stops startup; an invalid edit is logged and the last good rules stay active.
 
 Setup guide: [Gmail OAuth](docs/guides/gmail-oauth.md).
