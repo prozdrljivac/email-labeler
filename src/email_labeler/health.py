@@ -6,12 +6,14 @@ from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 
 from email_labeler.gmail import CredentialsRejectedError, GmailClient, GmailError
-from email_labeler.processor import MailProcessor
 from email_labeler.state import StateError, StateStore
+from email_labeler.webhook import Webhook
 
 GMAIL_TIMEOUT = 10
 GMAIL_CACHE = 60
 WATCH_MARGIN = timedelta(days=1)
+# Renewed daily, with the same margin of 6 hours as the Sentry cron monitor.
+WATCH_MAX_AGE = timedelta(hours=30)
 UNHEALTHY_FAILURES = 5
 
 
@@ -37,10 +39,10 @@ class Report:
 class Health:
     """Diagnostics for monitoring. The answers are public, so details stay generic."""
 
-    def __init__(self, gmail: GmailClient, store: StateStore, processor: MailProcessor) -> None:
+    def __init__(self, gmail: GmailClient, store: StateStore, webhook: Webhook) -> None:
         self._gmail = gmail
         self._store = store
-        self._processor = processor
+        self._webhook = webhook
         self._checking_gmail = asyncio.Lock()
         self._gmail_check: Check | None = None
         self._gmail_checked_at = 0.0
@@ -82,18 +84,22 @@ class Health:
 
     def _watch(self) -> Check:
         try:
-            expires_at = self._store.load().watch_expires_at
+            state = self._store.load()
         except StateError:
             return Check(Status.UNHEALTHY, "the database cannot be read")
-        if expires_at is None:
+        renewed_at, expires_at = state.last_watch_renewal_at, state.watch_expires_at
+        if renewed_at is None or expires_at is None:
             return Check(Status.UNHEALTHY, "there is no watch yet")
-        if expires_at - datetime.now(UTC) <= WATCH_MARGIN:
-            return Check(Status.UNHEALTHY, f"expires at {expires_at.isoformat()}, not renewed")
-        return Check(Status.HEALTHY, f"expires at {expires_at.isoformat()}")
+        now = datetime.now(UTC)
+        late = now - renewed_at > WATCH_MAX_AGE or expires_at - now <= WATCH_MARGIN
+        return Check(
+            Status.UNHEALTHY if late else Status.HEALTHY,
+            f"renewed at {renewed_at.isoformat()}, expires at {expires_at.isoformat()}",
+        )
 
     def _processing(self) -> Check:
-        failures = self._processor.failures
+        failures = self._webhook.failures
         if failures == 0:
-            return Check(Status.HEALTHY, "the last run succeeded")
+            return Check(Status.HEALTHY, "no recent failures")
         status = Status.UNHEALTHY if failures >= UNHEALTHY_FAILURES else Status.DEGRADED
-        return Check(status, f"failed {failures} times in a row: {self._processor.last_error}")
+        return Check(status, f"failed {failures} times in a row: {self._webhook.last_error}")

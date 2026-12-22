@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from collections.abc import Sequence
 from datetime import UTC, datetime
 
 from email_labeler.gmail import GmailClient, NotFoundError, RejectedError
@@ -23,38 +24,36 @@ class MailProcessor:
         self._store = store
         self._rescan_days = rescan_days
         self._lock = asyncio.Lock()
-        self.failures = 0
-        self.last_error = ""
         # Lets a retry continue where the last attempt stopped. Otherwise a backlog beyond
         # Gmail's quota per minute would fail at the same point every time.
         self._handled: set[str] = set()
 
     async def process_new_mail(self) -> None:
         async with self._lock:
-            try:
-                await self._process()
-            except Exception as error:
-                self.failures += 1
-                self.last_error = type(error).__name__
-                raise
-            self.failures = 0
+            await self._process()
 
     async def _process(self) -> None:
-        position = self._store.load().history_position
-        if position is None:
-            await self._rescan(FIRST_START_DAYS, "there is no stored position")
+        state = self._store.load()
+        if state.history_position is None:
+            await self._rescan(FIRST_START_DAYS, "this is the first run")
             return
         try:
-            mail = await self._gmail.new_mail(position)
+            mail = await self._gmail.new_mail(state.history_position)
         except NotFoundError:
             await self._rescan(self._rescan_days, "Gmail no longer has the stored position")
             return
+        if state.last_processed_at is None:
+            # The position comes from the first watch. Mail since then counts, even if the
+            # first run only succeeds days later.
+            await self._rescan(FIRST_START_DAYS, "this is the first run", mail.message_ids)
+            return
         await self._finish(mail.message_ids, mail.history_id)
 
-    async def _rescan(self, days: int, reason: str) -> None:
+    async def _rescan(self, days: int, reason: str, new: Sequence[str] = ()) -> None:
         # Read before the search, so mail that arrives during the rescan is processed next.
         position = (await self._gmail.profile()).history_id
-        message_ids = await self._gmail.search(f"in:inbox newer_than:{days}d")
+        found = await self._gmail.search(f"in:inbox newer_than:{days}d")
+        message_ids = list(dict.fromkeys([*new, *found]))
         await self._finish(message_ids, position)
         logger.warning(
             "Rescanned %d inbox messages from the last %d days: %s", len(message_ids), days, reason

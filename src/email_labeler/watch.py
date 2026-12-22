@@ -28,7 +28,7 @@ class WatchRenewal:
     async def _renew(self) -> bool:
         try:
             watch = await self._gmail.watch(self._topic)
-            self._store.save_watch(datetime.now(UTC), watch.expires_at)
+            self._store.save_watch(watch.history_id, datetime.now(UTC), watch.expires_at)
         except Exception:
             # Whatever went wrong, the loop has to survive: without it, mail stops silently.
             logger.exception("Watch renewal failed, trying again in %s", RETRY_INTERVAL)

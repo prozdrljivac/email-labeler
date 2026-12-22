@@ -61,17 +61,17 @@ class StateStore:
         ).fetchone()
         return State(position, *(datetime.fromisoformat(time) if time else None for time in times))
 
-    def save_position(self, position: int) -> None:
-        self._execute("UPDATE state SET history_position = ?", position)
-
     def save_processed(self, position: int, at: datetime) -> None:
         self._execute(
             "UPDATE state SET history_position = ?, last_processed_at = ?", position, _text(at)
         )
 
-    def save_watch(self, renewed_at: datetime, expires_at: datetime) -> None:
+    def save_watch(self, position: int, renewed_at: datetime, expires_at: datetime) -> None:
+        """Save a renewal. Its position only counts while there is no other."""
         self._execute(
-            "UPDATE state SET last_watch_renewal_at = ?, watch_expires_at = ?",
+            "UPDATE state SET history_position = coalesce(history_position, ?),"
+            " last_watch_renewal_at = ?, watch_expires_at = ?",
+            position,
             _text(renewed_at),
             _text(expires_at),
         )

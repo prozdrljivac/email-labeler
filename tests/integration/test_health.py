@@ -2,19 +2,22 @@ import sqlite3
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 from fastapi.testclient import TestClient
 
+from email_labeler.processor import MailProcessor
 from email_labeler.state import StateStore
 from tests.fake_gmail import FakeGmail
-from tests.fake_google import notification
+from tests.fake_google import FakeGoogle, notification
 from tests.integration.conftest import StartApp
 
 
-def expire_watch_in(database: Path, remaining: timedelta) -> None:
+def store_watch(database: Path, *, age: timedelta, remaining: timedelta) -> None:
+    now = datetime.now(UTC)
     with StateStore(database) as store:
-        store.save_watch(datetime.now(UTC), datetime.now(UTC) + remaining)
+        store.save_watch(100, now - age, now + remaining)
 
 
 def break_database(database: Path) -> None:
@@ -74,12 +77,18 @@ def test_gmail_is_asked_at_most_once_a_minute(
 
 
 @pytest.mark.parametrize(
-    ("remaining", "status"), [(timedelta(hours=25), 200), (timedelta(hours=23), 503)]
+    ("age", "remaining", "status"),
+    [
+        (timedelta(hours=29), timedelta(days=5), 200),
+        (timedelta(hours=31), timedelta(days=5), 503),
+        (timedelta(0), timedelta(hours=25), 200),
+        (timedelta(0), timedelta(hours=23), 503),
+    ],
 )
 def test_a_watch_that_was_not_renewed_in_time_is_unhealthy(
-    app: TestClient, database: Path, remaining: timedelta, status: int
+    app: TestClient, database: Path, age: timedelta, remaining: timedelta, status: int
 ) -> None:
-    expire_watch_in(database, remaining)
+    store_watch(database, age=age, remaining=remaining)
 
     assert app.get("/health").status_code == status
 
@@ -113,6 +122,40 @@ def test_failing_notifications_show_up_until_one_succeeds(
 
     app.post("/webhook", json=notification())
     assert app.get("/health").json()["status"] == "healthy"
+
+
+def test_unavailable_certificates_count_as_failing_notifications(
+    start_app: StartApp, google: FakeGoogle, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("email_labeler.pubsub.FETCH_INTERVAL_AFTER_FAILURE", 0)
+    google.certificate_failures.extend([503] * 5)
+
+    with start_app() as client:
+        for _ in range(5):
+            assert client.post("/webhook", json=notification()).status_code == 503
+        check = client.get("/health").json()["checks"]["processing"]
+
+    assert check["status"] == "unhealthy"
+    assert "CertificatesUnavailableError" in check["detail"]
+
+
+def test_an_unexpected_error_counts_as_a_failing_notification(
+    app: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(MailProcessor, "process_new_mail", Mock(side_effect=RuntimeError))
+
+    with pytest.raises(RuntimeError):
+        app.post("/webhook", json=notification())
+
+    assert app.get("/health").json()["checks"]["processing"]["status"] == "degraded"
+
+
+def test_refused_pushes_do_not_count_as_failures(app: TestClient) -> None:
+    for _ in range(5):
+        headers = {"Authorization": "Bearer forged"}
+        assert app.post("/webhook", json=notification(), headers=headers).status_code == 401
+
+    assert app.get("/health").json()["checks"]["processing"]["status"] == "healthy"
 
 
 def test_an_unusable_database_makes_the_service_unready(app: TestClient, database: Path) -> None:

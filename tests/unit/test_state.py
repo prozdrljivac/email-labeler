@@ -24,17 +24,19 @@ def test_a_new_database_is_empty(path: Path) -> None:
 def test_state_survives_a_restart(path: Path) -> None:
     with StateStore(path) as store:
         store.save_processed(120, NOW)
-        store.save_watch(NOW, NOW + timedelta(days=7))
+        store.save_watch(100, NOW, NOW + timedelta(days=7))
 
     with StateStore(path) as store:
         assert store.load() == State(120, NOW, NOW, NOW + timedelta(days=7))
 
 
-def test_seeding_the_position_does_not_count_as_processing(path: Path) -> None:
+def test_only_the_first_watch_sets_the_position(path: Path) -> None:
+    expires = NOW + timedelta(days=7)
     with StateStore(path) as store:
-        store.save_position(120)
+        store.save_watch(120, NOW, expires)
+        store.save_watch(130, NOW, expires)
 
-        assert store.load() == State(120, None, None, None)
+        assert store.load() == State(120, None, NOW, expires)
 
 
 def test_saving_replaces_the_previous_values(path: Path) -> None:
@@ -47,7 +49,7 @@ def test_saving_replaces_the_previous_values(path: Path) -> None:
 
 def test_a_saved_value_is_durable_without_closing(path: Path) -> None:
     with StateStore(path) as store:
-        store.save_position(120)
+        store.save_processed(120, NOW)
 
         with StateStore(path) as other:
             assert other.load().history_position == 120
@@ -57,19 +59,19 @@ def test_each_save_leaves_the_other_values_alone(path: Path) -> None:
     later = NOW + timedelta(hours=1)
     expires = NOW + timedelta(days=7)
     with StateStore(path) as store:
-        store.save_watch(NOW, expires)
+        store.save_watch(100, NOW, expires)
         store.save_processed(120, later)
         assert store.load() == State(120, later, NOW, expires)
 
-        store.save_position(130)
-        assert store.load() == State(130, later, NOW, expires)
+        store.save_watch(130, later, expires)
+        assert store.load() == State(120, later, later, expires)
 
 
 def test_times_are_stored_in_utc(path: Path) -> None:
     local = NOW.astimezone(timezone(timedelta(hours=1)))
     with StateStore(path) as store:
         store.save_processed(120, local)
-        store.save_watch(local, local)
+        store.save_watch(100, local, local)
 
     with closing(sqlite3.connect(path)) as connection:
         (stored,) = connection.execute(
@@ -94,7 +96,7 @@ def test_a_file_that_is_not_a_database_is_reported(path: Path) -> None:
 
 def test_a_failing_write_is_reported_and_keeps_the_old_state(path: Path) -> None:
     with StateStore(path) as store:
-        store.save_position(120)
+        store.save_processed(120, NOW)
         with closing(sqlite3.connect(path, autocommit=True)) as other:
             other.execute(
                 "CREATE TRIGGER fail BEFORE UPDATE ON state"
@@ -102,6 +104,6 @@ def test_a_failing_write_is_reported_and_keeps_the_old_state(path: Path) -> None
             )
 
         with pytest.raises(StateError, match="disk full"):
-            store.save_position(130)
+            store.save_processed(130, NOW)
 
         assert store.load().history_position == 120

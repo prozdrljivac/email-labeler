@@ -42,13 +42,13 @@ def create_app(settings: Settings, transport: httpx2.AsyncBaseTransport | None =
                 )
                 processor = MailProcessor(gmail, rules, store, rescan_days=settings.rescan_days)
                 watch = WatchRenewal(gmail, store, settings.pubsub_topic_name)
+                webhook = Webhook(verifier, processor, settings.gmail_user_email)
                 renewal = asyncio.create_task(watch.run())
-                yield {
-                    "webhook": Webhook(verifier, processor, settings.gmail_user_email),
-                    "health": Health(gmail, store, processor),
-                }
-                renewal.cancel()
-                await asyncio.wait([renewal])
+                try:
+                    yield {"webhook": webhook, "health": Health(gmail, store, webhook)}
+                finally:
+                    renewal.cancel()
+                    await asyncio.wait([renewal])
 
     app = FastAPI(
         title="Email Labeler", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None
@@ -72,7 +72,7 @@ def create_app(settings: Settings, transport: httpx2.AsyncBaseTransport | None =
         return report
 
     @app.post("/webhook")
-    async def webhook(request: Request) -> Response:
+    async def receive(request: Request) -> Response:
         receiver: Webhook = request.state.webhook
         return await receiver.receive(request)
 
