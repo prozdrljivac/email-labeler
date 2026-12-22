@@ -16,7 +16,7 @@ updates:
     cooldown:
       default-days: 7
     ignore:
-      # A new Python version is a decision, because CI and pyproject.toml name it too.
+      # A new Python version is a decision, because .python-version and pyproject.toml name it too.
       - dependency-name: python
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
   - package-ecosystem: github-actions
