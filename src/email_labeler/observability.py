@@ -32,6 +32,9 @@ def configure_sentry(dsn: str) -> None:
     """Report logged errors and crashes, without anything that could contain personal data."""
     sentry_sdk.init(
         dsn=dsn,
+        # The package is installed, so Sentry would take it for a library and could group
+        # unrelated errors into one issue.
+        in_app_include=["email_labeler"],
         integrations=[LoggingIntegration(level=None, event_level=logging.ERROR)],
         max_request_body_size="never",
         data_collection={
