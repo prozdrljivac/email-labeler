@@ -8,10 +8,9 @@ import httpx2
 import pytest
 from fastapi.testclient import TestClient
 
-from email_labeler.state import StateStore
 from tests.fake_gmail import FakeGmail
 from tests.fake_google import FakeGoogle, SigningKey, notification, push
-from tests.integration.conftest import StartApp
+from tests.integration.conftest import StartApp, load
 
 RULES = """
 rules:
@@ -25,11 +24,6 @@ rules:
 @pytest.fixture(autouse=True)
 def rules(rules_file: Path) -> None:
     rules_file.write_text(RULES)
-
-
-def position(database: Path) -> int | None:
-    with StateStore(database) as store:
-        return store.load().history_position
 
 
 def notify(client: TestClient) -> int:
@@ -47,8 +41,7 @@ def test_matching_mail_is_labeled_and_archived(
     assert gmail.labels_of("m1") == {"UNREAD", "News"}
     assert gmail.labels_of("m2") == {"UNREAD", "INBOX"}
     assert gmail.count("POST /messages/m2/modify") == 0
-    with StateStore(database) as store:
-        state = store.load()
+    state = load(database)
     assert state.history_position == 102
     assert state.last_processed_at is not None
 
@@ -71,7 +64,7 @@ def test_the_notification_caused_by_organizing_changes_nothing(
     assert notify(app) == 204
 
     assert gmail.count("POST /messages/m1/modify") == 1
-    assert position(database) == gmail.history_id
+    assert load(database).history_position == gmail.history_id
 
 
 def test_a_passing_outage_is_absorbed(app: TestClient, gmail: FakeGmail) -> None:
@@ -92,11 +85,11 @@ def test_a_lasting_outage_is_retried_without_losing_mail(
     gmail.fail(path, 503, 503, 503)
 
     assert notify(app) == 503
-    assert position(database) == 100
+    assert load(database).history_position == 100
 
     assert notify(app) == 204
     assert gmail.labels_of("m2") == {"UNREAD", "News"}
-    assert position(database) == 102
+    assert load(database).history_position == 102
 
 
 def test_a_retry_continues_where_the_last_attempt_stopped(
@@ -126,7 +119,7 @@ def test_simultaneous_notifications_run_one_after_the_other(
     assert statuses == [204] * 4
     for number in range(3):
         assert gmail.count(f"POST /messages/m{number}/modify") == 1
-    assert position(database) == gmail.history_id
+    assert load(database).history_position == gmail.history_id
 
 
 def test_mail_that_arrives_while_the_service_is_down_is_processed(
@@ -212,7 +205,7 @@ def test_the_configured_mailbox_address_is_compared_in_any_case(
     with start_app() as client:
         assert notify(client) == 204
 
-    assert position(database) is not None
+    assert load(database).history_position is not None
 
 
 def test_revoked_credentials_are_reported_with_the_way_out(
@@ -225,7 +218,7 @@ def test_revoked_credentials_are_reported_with_the_way_out(
 
     assert "re-mint GMAIL_REFRESH_TOKEN" in caplog.text
     assert "owner@" not in caplog.text
-    assert position(database) == 100
+    assert load(database).history_position == 100
 
 
 def test_a_broken_rules_edit_keeps_the_last_good_rules(
@@ -266,7 +259,7 @@ def test_one_message_that_cannot_be_organized_does_not_block_the_rest(
 
     assert "INBOX" in gmail.labels_of("m1")
     assert gmail.labels_of("m2") == {"UNREAD", "News"}
-    assert position(database) == 102
+    assert load(database).history_position == 102
     assert [r.levelname for r in caplog.records if reason in r.getMessage()] == [level]
 
 

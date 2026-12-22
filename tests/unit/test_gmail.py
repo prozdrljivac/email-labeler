@@ -57,7 +57,7 @@ async def test_watch_covers_the_inbox_only(client: GmailClient, gmail: FakeGmail
         {
             "topicName": "projects/demo/topics/gmail",
             "labelIds": ["INBOX"],
-            "labelFilterBehavior": "INCLUDE",
+            "labelFilterBehavior": "include",
         }
     ]
 

@@ -132,7 +132,7 @@ class GmailClient:
         request = {
             "topicName": topic,
             "labelIds": ["INBOX"],
-            "labelFilterBehavior": "INCLUDE",
+            "labelFilterBehavior": "include",
         }
         return await self._call(Watch, "POST", "/watch", json=request)
 

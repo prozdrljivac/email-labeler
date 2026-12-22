@@ -6,19 +6,13 @@ import pytest
 from fastapi.testclient import TestClient
 
 from email_labeler.gmail import GmailClient
-from email_labeler.state import StateStore
 from tests.fake_gmail import FakeGmail
 from tests.fake_google import notification
-from tests.integration.conftest import StartApp
+from tests.integration.conftest import StartApp, load, wait_until
 
 
 def notify(client: TestClient) -> int:
     return client.post("/webhook", json=notification()).status_code
-
-
-def position(database: Path) -> int | None:
-    with StateStore(database) as store:
-        return store.load().history_position
 
 
 @pytest.fixture
@@ -44,7 +38,7 @@ def test_an_expired_position_rescans_the_inbox(
 
     organized = {name for name in gmail.messages if "News" in gmail.labels_of(name)}
     assert organized == {"six days", "today"}
-    assert position(database) == 105
+    assert load(database).history_position == 105
     (warning,) = [r for r in caplog.records if r.levelno == logging.WARNING]
     assert "Rescanned 3 inbox messages from the last 7 days" in warning.getMessage()
 
@@ -79,7 +73,7 @@ def test_an_interrupted_rescan_starts_over(
     gmail.fail(path, 503, 503, 503)
 
     assert notify(expired) == 503
-    assert position(database) == 100
+    assert load(database).history_position == 100
 
     assert notify(expired) == 204
     assert "News" in gmail.labels_of("today")
@@ -145,7 +139,7 @@ def test_the_first_start_rescans_one_day(
 
     assert "News" not in gmail.labels_of("two days")
     assert "News" in gmail.labels_of("today")
-    assert position(database) == 102
+    assert load(database).history_position == 102
 
 
 def test_an_interrupted_first_rescan_starts_over(
@@ -156,7 +150,89 @@ def test_an_interrupted_first_rescan_starts_over(
 
     with start_app() as client:
         assert notify(client) == 503
-        assert position(database) is None
+        assert load(database).last_processed_at is None
         assert notify(client) == 204
 
     assert "News" in gmail.labels_of("today")
+
+
+def test_the_first_run_does_not_need_a_watch(
+    start_app: StartApp, gmail: FakeGmail, database: Path
+) -> None:
+    gmail.receive("today", "a@news.com")
+    gmail.receive("two days", "a@news.com", days_old=2)
+    gmail.fail("/watch", 400)
+
+    with start_app() as client:
+        wait_until(lambda: gmail.count("POST /watch") == 1)
+        assert notify(client) == 204
+
+    assert "News" in gmail.labels_of("today")
+    assert "News" not in gmail.labels_of("two days")
+    assert load(database).history_position == 102
+
+
+def test_mail_since_the_first_watch_is_processed_when_the_first_run_is_late(
+    start_app: StartApp, gmail: FakeGmail, database: Path
+) -> None:
+    gmail.receive("before the watch", "a@news.com")
+    with start_app() as client:
+        wait_until(lambda: load(database).watch_expires_at is not None)
+        gmail.receive("m1", "a@news.com")
+        gmail.receive("m2", "a@news.com")
+        gmail.fail("/history", 503, 503, 503)
+        assert notify(client) == 503
+        gmail.messages["m1"]["days_old"] = 2
+
+        assert notify(client) == 204
+
+    for name in ("before the watch", "m1", "m2"):
+        assert "News" in gmail.labels_of(name)
+    assert gmail.count("GET /messages/m2") == 1
+    assert load(database).last_processed_at is not None
+
+
+def test_mail_that_arrives_during_the_first_run_is_processed_next(
+    start_app: StartApp, gmail: FakeGmail, database: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    search = GmailClient.search
+
+    async def receive_then_search(client: GmailClient, query: str) -> list[str]:
+        gmail.receive("meanwhile", "a@news.com")
+        gmail.messages["meanwhile"]["labels"].remove("INBOX")
+        return await search(client, query)
+
+    monkeypatch.setattr(GmailClient, "search", receive_then_search)
+    with start_app() as client:
+        wait_until(lambda: load(database).watch_expires_at is not None)
+        assert notify(client) == 204
+        assert notify(client) == 204
+
+    assert "News" in gmail.labels_of("meanwhile")
+
+
+def test_a_first_run_after_the_watch_position_expired_rescans_the_full_period(
+    start_app: StartApp, gmail: FakeGmail, database: Path
+) -> None:
+    with start_app() as client:
+        wait_until(lambda: load(database).watch_expires_at is not None)
+        gmail.receive("six days", "a@news.com", days_old=6)
+        gmail.oldest_history_id = gmail.history_id
+
+        assert notify(client) == 204
+
+    assert "News" in gmail.labels_of("six days")
+
+
+def test_a_renewed_watch_does_not_move_the_position(
+    start_app: StartApp, gmail: FakeGmail, database: Path
+) -> None:
+    with start_app() as client:
+        assert notify(client) == 204
+    gmail.receive("while stopped", "a@news.com")
+
+    with start_app() as client:
+        wait_until(lambda: len(gmail.watches) == 2)
+        assert notify(client) == 204
+
+    assert "News" in gmail.labels_of("while stopped")
