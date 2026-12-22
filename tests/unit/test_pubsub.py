@@ -197,6 +197,27 @@ async def test_a_fetch_that_times_out_is_not_repeated_at_once(
     assert google.certificate_fetches == 1
 
 
+async def test_a_slow_fetch_for_a_forged_token_does_not_delay_genuine_pushes(
+    verifier: TokenVerifier, clock: Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await verifier.verify(f"Bearer {KEY.token()}")
+    clock.now += 61
+    fetching = asyncio.Event()
+
+    async def hang(*_: object) -> httpx2.Response:
+        fetching.set()
+        await asyncio.Event().wait()
+        raise AssertionError
+
+    monkeypatch.setattr(httpx2.AsyncClient, "get", hang)
+    forged = asyncio.create_task(verifier.verify(f"Bearer {OTHER.token()}"))
+    await fetching.wait()
+
+    await asyncio.wait_for(verifier.verify(f"Bearer {KEY.token()}"), timeout=1)
+
+    forged.cancel()
+
+
 async def test_known_keys_stay_valid_for_hours_while_certificates_are_unavailable(
     verifier: TokenVerifier, google: FakeGoogle, clock: Clock
 ) -> None:
