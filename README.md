@@ -18,6 +18,18 @@ task quality
 
 Run `task --list` to see every task. `task run` starts the service with the variables from `.env`; copy `.env.example` to create it.
 
+## How it works
+
+`POST /webhook` receives the Pub/Sub pushes. Each one only wakes the service, which then processes all mail since the last position stored in SQLite.
+
+| Answer | When | Pub/Sub |
+| --- | --- | --- |
+| `204` | Mail was processed, or the push can never be useful | done |
+| `401` | The push is not signed by the configured service account for `PUBSUB_AUDIENCE` | tries again |
+| `503` | Gmail, its credentials or the database failed; the position stays where it was | tries again |
+
+A message that Gmail refuses to change is logged and skipped, so it cannot block the rest. `GET /health/live` answers `200` while the process runs.
+
 ## Configuration
 
 | Variable | Required | Meaning |
