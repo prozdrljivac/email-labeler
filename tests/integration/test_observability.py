@@ -116,8 +116,9 @@ def test_nothing_personal_reaches_the_logs_or_sentry(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     caplog.handler.setFormatter(JsonFormatter())
+    # As configure_logging does. INFO comes last, because each call also sets the handler's level.
+    caplog.set_level(logging.WARNING, logger="httpx2")
     caplog.set_level(logging.INFO)
-    caplog.set_level(logging.WARNING, logger="httpx2")  # As configure_logging does.
     sender = "Friend <friend@news.com>"
 
     gmail.receive("m1", sender)
