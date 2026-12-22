@@ -157,7 +157,7 @@ async def test_organize_creates_a_missing_label_and_archives(
 
     await client.organize("m1", labels=["News"], archive=True)
 
-    assert gmail.labels_of("m1") == {"News"}
+    assert gmail.labels_of("m1") == {"UNREAD", "News"}
     assert gmail.count("POST /messages/m1/modify") == 1
 
 
@@ -168,7 +168,7 @@ async def test_organize_without_archiving_keeps_the_message_in_the_inbox(
 
     await client.organize("m1", labels=["News", "Work"], archive=False)
 
-    assert gmail.labels_of("m1") == {"INBOX", "News", "Work"}
+    assert gmail.labels_of("m1") == {"INBOX", "UNREAD", "News", "Work"}
 
 
 async def test_an_existing_label_is_found_in_any_case_and_remembered(
@@ -180,7 +180,7 @@ async def test_an_existing_label_is_found_in_any_case_and_remembered(
     for _ in range(2):
         await client.organize("m1", labels=["News"], archive=False)
 
-    assert gmail.labels_of("m1") == {"INBOX", "news"}
+    assert gmail.labels_of("m1") == {"INBOX", "UNREAD", "news"}
     assert gmail.count("GET /labels") == 1
     assert gmail.count("POST /labels") == 0
 
@@ -194,7 +194,7 @@ async def test_a_label_created_elsewhere_in_the_meantime_is_used(
 
     await client.organize("m1", labels=["News"], archive=False)
 
-    assert gmail.labels_of("m1") == {"INBOX", "News"}
+    assert gmail.labels_of("m1") == {"INBOX", "UNREAD", "News"}
 
 
 async def test_a_label_gmail_neither_lists_nor_creates_is_rejected(
@@ -223,7 +223,7 @@ async def test_a_label_deleted_in_gmail_is_created_again(
 
     await client.organize("m2", labels=labels, archive=False)
 
-    assert gmail.labels_of("m2") == {"INBOX", *labels}
+    assert gmail.labels_of("m2") == {"INBOX", "UNREAD", *labels}
 
 
 async def test_a_conflict_while_organizing_can_be_tried_again_later(
@@ -310,6 +310,17 @@ async def test_concurrent_calls_share_one_refresh(client: GmailClient, gmail: Fa
     assert gmail.tokens_issued == 1
 
 
+async def test_concurrent_calls_with_an_expired_token_share_one_refresh(
+    client: GmailClient, gmail: FakeGmail
+) -> None:
+    await client.profile()
+    gmail.access_token = "rotated"
+
+    await asyncio.gather(*(client.profile() for _ in range(5)))
+
+    assert gmail.tokens_issued == 2
+
+
 async def test_a_revoked_refresh_token_is_rejected(client: GmailClient, gmail: FakeGmail) -> None:
     gmail.credentials["refresh_token"] = "another"
 
@@ -344,9 +355,14 @@ async def test_an_unexpected_response_is_unavailable(client: GmailClient, gmail:
 
 @pytest.mark.parametrize("path", ["/profile", "/token"])
 @pytest.mark.parametrize("outcome", [200, 400, 401, 404, 409, 503, httpx2.ReadError("friend")])
+@pytest.mark.parametrize("signed_in", [True, False])
 async def test_errors_do_not_reveal_secrets_or_response_content(
-    client: GmailClient, gmail: FakeGmail, path: str, outcome: int | Exception
+    client: GmailClient, gmail: FakeGmail, path: str, outcome: int | Exception, signed_in: bool
 ) -> None:
+    if signed_in:
+        await client.profile()
+        if path == "/token":
+            gmail.access_token = "rotated"
     gmail.fail(path, outcome, outcome, outcome)
 
     with pytest.raises(GmailError) as caught:

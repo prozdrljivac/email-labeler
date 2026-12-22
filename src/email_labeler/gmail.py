@@ -206,7 +206,13 @@ class GmailClient:
             await self._load_labels()
         if key not in self._label_ids:
             try:
-                label = await self._call(_Label, "POST", "/labels", json={"name": name})
+                # Google's API description requires the visibility fields; its guide does not.
+                request = {
+                    "name": name,
+                    "labelListVisibility": "labelShow",
+                    "messageListVisibility": "show",
+                }
+                label = await self._call(_Label, "POST", "/labels", json=request)
                 self._label_ids[key] = label.id
             except _ConflictError:
                 await self._load_labels()
