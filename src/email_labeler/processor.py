@@ -2,6 +2,8 @@ import asyncio
 import logging
 from datetime import UTC, datetime
 
+import sentry_sdk
+
 from email_labeler.gmail import GmailClient, NewMail, NotFoundError, RejectedError
 from email_labeler.rules import ArchiveAction, LabelAction, RuleBook, RuleSet
 from email_labeler.state import StateStore
@@ -55,9 +57,9 @@ class MailProcessor:
         found = await self._gmail.search(f"in:inbox newer_than:{days}d")
         message_ids = list(dict.fromkeys([*mail.message_ids, *found]))
         await self._finish(message_ids, mail.history_id)
-        logger.warning(
-            "Rescanned %d inbox messages from the last %d days: %s", len(message_ids), days, reason
-        )
+        summary = f"Rescanned {len(message_ids)} inbox messages from the last {days} days: {reason}"
+        logger.warning(summary)
+        sentry_sdk.capture_message(summary, level="warning")
 
     async def _finish(self, message_ids: list[str], position: int) -> None:
         rules = self._rules.current()

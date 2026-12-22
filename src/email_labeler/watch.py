@@ -2,6 +2,8 @@ import asyncio
 import logging
 from datetime import UTC, datetime, timedelta
 
+from sentry_sdk.crons import MonitorStatus, capture_checkin
+
 from email_labeler.gmail import GmailClient
 from email_labeler.state import StateStore
 
@@ -32,6 +34,20 @@ class WatchRenewal:
         except Exception:
             # Whatever went wrong, the loop has to survive: without it, mail stops silently.
             logger.exception("Watch renewal failed, trying again in %s", RETRY_INTERVAL)
+            _check_in(MonitorStatus.ERROR)
             return False
+        _check_in(MonitorStatus.OK)
         logger.info("Watch renewed until %s", watch.expires_at.isoformat())
         return True
+
+
+def _check_in(status: str) -> None:
+    """Tell Sentry, which raises an alert when check-ins fail or stop."""
+    capture_checkin(
+        monitor_slug="gmail-watch-renewal",
+        status=status,
+        monitor_config={
+            "schedule": {"type": "interval", "value": 1, "unit": "day"},
+            "checkin_margin": 6 * 60,
+        },
+    )
