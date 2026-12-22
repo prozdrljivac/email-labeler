@@ -117,6 +117,7 @@ def test_nothing_personal_reaches_the_logs_or_sentry(
 ) -> None:
     caplog.handler.setFormatter(JsonFormatter())
     caplog.set_level(logging.INFO)
+    caplog.set_level(logging.WARNING, logger="httpx2")  # As configure_logging does.
     sender = "Friend <friend@news.com>"
 
     gmail.receive("m1", sender)
