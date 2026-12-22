@@ -15,6 +15,11 @@ OPTIONAL = ("SENTRY_DSN", "RULES_PATH", "DATABASE_PATH", "RESCAN_DAYS")
 
 
 @pytest.fixture
+def anyio_backend() -> str:
+    return "asyncio"
+
+
+@pytest.fixture
 def environment(monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
     for name in OPTIONAL:
         monkeypatch.delenv(name, raising=False)

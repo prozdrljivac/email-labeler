@@ -47,12 +47,10 @@ class TokenVerifier:
         *,
         audience: str,
         service_account: str,
-        certs_url: str = CERTS_URL,
     ) -> None:
         self._http = http
         self._audience = audience
         self._service_account = service_account
-        self._certs_url = certs_url
         self._certs: Mapping[str, str] = {}
         self._fetched_at = float("-inf")
 
@@ -83,7 +81,7 @@ class TokenVerifier:
         # keeps forged tokens from causing a fetch each.
         if age > CERTS_LIFETIME or (key_id not in self._certs and age > CERTS_MIN_AGE):
             try:
-                response = await self._http.get(self._certs_url)
+                response = await self._http.get(CERTS_URL)
                 self._certs = response.raise_for_status().json()
             except (httpx2.HTTPError, ValueError) as error:
                 raise CertificatesUnavailableError(type(error).__name__) from None
