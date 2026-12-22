@@ -179,6 +179,24 @@ async def test_unavailable_certificates_are_not_a_refusal(
     await verifier.verify(f"Bearer {KEY.token()}")
 
 
+async def test_a_fetch_that_times_out_is_not_repeated_at_once(
+    verifier: TokenVerifier, google: FakeGoogle, clock: Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def time_out(*_: object) -> httpx2.Response:
+        google.certificate_fetches += 1
+        clock.now += 10
+        raise httpx2.ReadTimeout("slow")
+
+    monkeypatch.setattr(httpx2.AsyncClient, "get", time_out)
+
+    results = await asyncio.gather(
+        *(verifier.verify(f"Bearer {KEY.token()}") for _ in range(5)), return_exceptions=True
+    )
+
+    assert {type(result) for result in results} == {CertificatesUnavailableError}
+    assert google.certificate_fetches == 1
+
+
 async def test_known_keys_stay_valid_for_hours_while_certificates_are_unavailable(
     verifier: TokenVerifier, google: FakeGoogle, clock: Clock
 ) -> None:

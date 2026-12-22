@@ -88,24 +88,27 @@ class TokenVerifier:
             now = time.monotonic()
             wanted = key_id not in self._certs or now - self._fetched_at > CERTS_REFRESH_AGE
             if wanted and now >= self._next_fetch_at:
-                await self._fetch(now)
+                await self._fetch()
+                now = time.monotonic()
             if key_id in self._certs and now - self._fetched_at <= CERTS_MAX_AGE:
                 return self._certs
             if self._failure:
                 raise CertificatesUnavailableError(self._failure)
             raise InvalidTokenError("unknown signing key")
 
-    async def _fetch(self, now: float) -> None:
+    async def _fetch(self) -> None:
         try:
             response = await self._http.get(CERTS_URL)
             self._certs = response.raise_for_status().json()
         except (httpx2.HTTPError, ValueError) as error:
             self._failure = type(error).__name__
-            self._next_fetch_at = now + FETCH_INTERVAL_AFTER_FAILURE
+            interval = FETCH_INTERVAL_AFTER_FAILURE
         else:
             self._failure = ""
-            self._fetched_at = now
-            self._next_fetch_at = now + FETCH_INTERVAL
+            self._fetched_at = time.monotonic()
+            interval = FETCH_INTERVAL
+        # Counted from the end, because a fetch can take longer than the interval.
+        self._next_fetch_at = time.monotonic() + interval
 
 
 def parse_notification(body: bytes) -> Notification:
