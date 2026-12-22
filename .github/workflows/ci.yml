@@ -1,0 +1,90 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  UV_VERSION: "0.14.0"
+  RUNNER: &runner ubuntu-24.04
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: *runner
+    timeout-minutes: 3
+    permissions: &read
+      contents: read
+    steps:
+      - &checkout
+        name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &uv
+        name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+      - &install
+        name: Install dependencies
+        run: uv sync --locked
+      - name: Ruff
+        run: uv run ruff check --output-format=github
+
+  format:
+    name: Format check
+    runs-on: *runner
+    timeout-minutes: 3
+    permissions: *read
+    steps:
+      - *checkout
+      - *uv
+      - *install
+      - name: Ruff format
+        run: uv run ruff format --check
+
+  typecheck:
+    name: Type check
+    runs-on: *runner
+    timeout-minutes: 3
+    permissions: *read
+    steps:
+      - *checkout
+      - *uv
+      - *install
+      - name: Mypy
+        run: uv run mypy
+
+  unit-tests:
+    name: Unit tests
+    runs-on: *runner
+    timeout-minutes: 3
+    permissions: *read
+    steps:
+      - *checkout
+      - *uv
+      - *install
+      - name: Pytest
+        run: uv run pytest tests/unit --cov --cov-report=term-missing
+
+  security:
+    name: Security audit
+    runs-on: *runner
+    timeout-minutes: 3
+    permissions: *read
+    steps:
+      - *checkout
+      - *uv
+      - name: Known vulnerabilities in dependencies
+        run: uv audit --locked
+      - name: Workflow security
+        run: uvx zizmor@1.33.1 --offline .github

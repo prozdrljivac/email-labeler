@@ -1,0 +1,49 @@
+# yaml-language-server: $schema=https://taskfile.dev/schema.json
+version: "3"
+
+tasks:
+  sync:
+    desc: Install the locked dependencies
+    cmd: uv sync --locked
+
+  hooks:install:
+    desc: Run the quality checks before every push
+    cmd: git config core.hooksPath .githooks
+
+  run:
+    desc: Start the service with the variables from .env
+    cmd: uv run --env-file .env email-labeler
+
+  format:
+    desc: Format the code and apply safe lint fixes
+    cmds:
+      - uv run ruff check --fix
+      - uv run ruff format
+
+  lint:
+    desc: Check lint rules
+    cmd: uv run ruff check
+
+  format:check:
+    desc: Check formatting
+    cmd: uv run ruff format --check
+
+  typecheck:
+    desc: Check types
+    cmd: uv run mypy
+
+  test:unit:
+    desc: Run the unit tests and enforce coverage
+    cmd: uv run pytest tests/unit --cov --cov-report=term-missing
+
+  audit:
+    desc: Check the locked dependencies for known vulnerabilities
+    cmd: uv audit --locked
+
+  quality:
+    desc: Run every check that needs no Docker
+    cmds:
+      - task: lint
+      - task: format:check
+      - task: typecheck
+      - task: test:unit
