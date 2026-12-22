@@ -44,6 +44,24 @@ tasks:
     desc: Run the unit and integration tests and enforce coverage
     cmd: uv run pytest tests/unit tests/integration --cov --cov-report=term-missing
 
+  test:contract:
+    desc: Compare the Google calls with the API descriptions Google publishes
+    cmd: uv run pytest tests/contract
+
+  image:build:
+    desc: Build the image email-labeler:test
+    cmd: docker build --tag email-labeler:test .
+
+  test:smoke:
+    desc: Run the image alone
+    deps: [image:build]
+    cmd: uv run pytest tests/smoke
+
+  test:e2e:
+    desc: Run the image against a fake Google
+    deps: [image:build]
+    cmd: uv run pytest tests/e2e
+
   audit:
     desc: Check the locked dependencies for known vulnerabilities
     cmd: uv audit --locked
