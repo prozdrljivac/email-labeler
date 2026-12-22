@@ -94,6 +94,7 @@ def _segment(value: object) -> str:
         f"Basic {KEY.token()}",
         "Bearer a.b.c",
         "Bearer é.é.é",
+        f"Bearer {base64.urlsafe_b64encode(b'[' * 99_999).decode()}.e30.AAAA",
         f"Bearer {KEY.token()[:-8]}AAAAAAAA",
         f"Bearer {_segment({'alg': 'none', 'kid': 'current'})}.{_segment({})}.",
         f"Bearer {_segment({'alg': 'RS256'})}.{_segment({})}.AAAA",

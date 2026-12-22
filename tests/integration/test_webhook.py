@@ -95,6 +95,21 @@ def test_a_lasting_outage_is_retried_without_losing_mail(
     assert position(database) == 102
 
 
+def test_a_retry_continues_where_the_last_attempt_stopped(
+    app: TestClient, gmail: FakeGmail
+) -> None:
+    for number in range(3):
+        gmail.receive(f"m{number}", "a@news.com")
+    gmail.fail("/messages/m1", 403, 403, 403)
+    assert notify(app) == 503
+
+    assert notify(app) == 204
+
+    assert gmail.count("GET /messages/m0") == 1
+    for number in range(3):
+        assert gmail.labels_of(f"m{number}") == {"UNREAD", "News"}
+
+
 def test_simultaneous_notifications_run_one_after_the_other(
     app: TestClient, gmail: FakeGmail, database: Path
 ) -> None:

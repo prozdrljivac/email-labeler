@@ -74,8 +74,8 @@ class TokenVerifier:
             claims = jwt.decode(
                 token, certs=certs, audience=self._audience, clock_skew_in_seconds=10
             )
-        # google-auth lets some errors for malformed tokens through as ValueError.
-        except (GoogleAuthError, ValueError) as error:
+        # google-auth lets some errors for malformed tokens through.
+        except (GoogleAuthError, ValueError, RecursionError) as error:
             raise InvalidTokenError(type(error).__name__) from None
 
         if claims.get("iss") not in ISSUERS:
