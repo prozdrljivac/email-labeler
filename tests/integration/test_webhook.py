@@ -46,7 +46,11 @@ def test_matching_mail_is_labeled_and_archived(
 
     assert gmail.labels_of("m1") == {"UNREAD", "News"}
     assert gmail.labels_of("m2") == {"UNREAD", "INBOX"}
-    assert position(database) == 102
+    assert gmail.count("POST /messages/m2/modify") == 0
+    with StateStore(database) as store:
+        state = store.load()
+    assert state.history_position == 102
+    assert state.last_processed_at is not None
 
 
 def test_every_matching_rule_applies_in_one_change(app: TestClient, gmail: FakeGmail) -> None:
@@ -146,18 +150,22 @@ def test_an_unauthenticated_push_reaches_neither_the_mailbox_nor_the_parser(
     app: TestClient,
     gmail: FakeGmail,
     key: SigningKey,
+    caplog: pytest.LogCaptureFixture,
     claims: dict[str, object],
 ) -> None:
     before = len(gmail.calls)
+    token = key.token(**claims)
 
     response = app.post(
         "/webhook",
         content=b"not json",
-        headers={"Authorization": f"Bearer {key.token(**claims)}"},
+        headers={"Authorization": f"Bearer {token}"},
     )
 
     assert response.status_code == 401
     assert len(gmail.calls) == before
+    assert "Push refused" in caplog.text
+    assert token not in caplog.text
 
 
 def test_a_push_waits_while_certificates_are_unavailable(
@@ -185,6 +193,7 @@ def test_a_push_that_can_never_work_is_not_retried(
     assert [record.levelno for record in caplog.records if "ignored" in record.message] == [
         logging.WARNING
     ]
+    assert "@" not in caplog.text
 
 
 def test_the_mailbox_address_is_compared_in_any_case(app: TestClient, gmail: FakeGmail) -> None:
@@ -193,6 +202,17 @@ def test_the_mailbox_address_is_compared_in_any_case(app: TestClient, gmail: Fak
     app.post("/webhook", json=notification(email="Owner@Example.com"))
 
     assert "News" in gmail.labels_of("m1")
+
+
+def test_the_configured_mailbox_address_is_compared_in_any_case(
+    start_app: StartApp, monkeypatch: pytest.MonkeyPatch, database: Path
+) -> None:
+    monkeypatch.setenv("GMAIL_USER_EMAIL", "OWNER@example.com")
+
+    with start_app() as client:
+        assert notify(client) == 204
+
+    assert position(database) is not None
 
 
 def test_revoked_credentials_are_reported_with_the_way_out(
@@ -204,6 +224,7 @@ def test_revoked_credentials_are_reported_with_the_way_out(
     assert notify(app) == 503
 
     assert "re-mint GMAIL_REFRESH_TOKEN" in caplog.text
+    assert "owner@" not in caplog.text
     assert position(database) == 100
 
 
@@ -219,10 +240,24 @@ def test_a_broken_rules_edit_keeps_the_last_good_rules(
     assert "Match: Extra inputs are not permitted" in caplog.text
 
 
-@pytest.mark.parametrize(("path", "status"), [("/messages/m1", 404), ("/m1/modify", 400)])
+@pytest.mark.parametrize(
+    ("path", "status", "level", "reason"),
+    [
+        ("/messages/m1", 404, "INFO", "m1 is gone"),
+        ("/m1/modify", 400, "ERROR", "m1 cannot be organized"),
+    ],
+)
 def test_one_message_that_cannot_be_organized_does_not_block_the_rest(
-    app: TestClient, gmail: FakeGmail, database: Path, path: str, status: int
+    app: TestClient,
+    gmail: FakeGmail,
+    database: Path,
+    caplog: pytest.LogCaptureFixture,
+    path: str,
+    status: int,
+    level: str,
+    reason: str,
 ) -> None:
+    caplog.set_level(logging.INFO)
     gmail.receive("m1", "a@news.com")
     gmail.receive("m2", "a@news.com")
     gmail.fail(path, status)
@@ -232,6 +267,7 @@ def test_one_message_that_cannot_be_organized_does_not_block_the_rest(
     assert "INBOX" in gmail.labels_of("m1")
     assert gmail.labels_of("m2") == {"UNREAD", "News"}
     assert position(database) == 102
+    assert [r.levelname for r in caplog.records if reason in r.getMessage()] == [level]
 
 
 def test_an_unusable_database_is_retried(
@@ -250,11 +286,13 @@ def test_logs_do_not_contain_addresses_or_subjects(
     caplog.set_level(logging.DEBUG)
     gmail.receive("m1", "Friend <friend@news.com>")
     gmail.receive("m2", "Friend <friend@news.com>")
-    gmail.fail("/m2/modify", 400)
+    gmail.receive("m3", "Daily <friend@other.com>")
+    gmail.fail("/m2/modify", 400, 400)
     gmail.fail("/history", httpx2.ReadError("friend@news.com"))
 
     notify(app)
 
     assert "Message m1: label (rule 0)" in caplog.text
+    assert "Message m3: label (rule 1)" in caplog.text
     for secret in ("friend", "Secret plans", "owner@", "client-secret", "refresh-token", "access-"):
         assert secret not in caplog.text

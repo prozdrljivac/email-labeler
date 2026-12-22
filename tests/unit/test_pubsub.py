@@ -60,6 +60,17 @@ async def test_a_token_from_the_subscription_is_accepted(
     await verifier.verify(f"{scheme} {KEY.token()}")
 
 
+async def test_the_short_issuer_is_accepted(verifier: TokenVerifier) -> None:
+    await verifier.verify(f"Bearer {KEY.token(iss='accounts.google.com')}")
+
+
+@pytest.mark.parametrize(("claim", "offset"), [("exp", -5), ("iat", 5)])
+async def test_a_small_clock_difference_is_accepted(
+    verifier: TokenVerifier, claim: str, offset: int
+) -> None:
+    await verifier.verify(f"Bearer {KEY.token(**{claim: int(time.time()) + offset})}")
+
+
 @pytest.mark.parametrize(
     "claims",
     [
@@ -69,8 +80,8 @@ async def test_a_token_from_the_subscription_is_accepted(
         {"email_verified": False},
         {"email_verified": "true"},
         {"iss": "https://evil.example.com"},
-        {"exp": int(time.time()) - 60},
-        {"iat": int(time.time()) + 3600},
+        {"exp": int(time.time()) - 15},
+        {"iat": int(time.time()) + 600},
     ],
 )
 async def test_a_token_with_a_wrong_claim_is_refused(
@@ -105,6 +116,8 @@ def _segment(value: object) -> str:
 async def test_a_missing_or_forged_token_is_refused(
     verifier: TokenVerifier, authorization: str | None
 ) -> None:
+    await verifier.verify(f"Bearer {KEY.token()}")  # Certificates are cached from here on.
+
     with pytest.raises(InvalidTokenError):
         await verifier.verify(authorization)
 
@@ -151,7 +164,7 @@ async def test_a_new_signing_key_is_picked_up_after_a_minute(
     assert google.certificate_fetches == 2
 
 
-@pytest.mark.parametrize("failure", [500, 404, httpx2.ConnectError("down")])
+@pytest.mark.parametrize("failure", [500, 404, 200, httpx2.ConnectError("down")])
 async def test_unavailable_certificates_are_not_a_refusal(
     verifier: TokenVerifier, google: FakeGoogle, clock: Clock, failure: int | Exception
 ) -> None:
