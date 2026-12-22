@@ -39,7 +39,7 @@ class FakeGmail:
     oldest_history_id: int = 1
     messages: dict[str, dict[str, Any]] = field(default_factory=dict)
     history: list[tuple[int, str, str]] = field(default_factory=list)
-    labels: dict[str, str] = field(default_factory=lambda: {"INBOX": "INBOX"})
+    labels: dict[str, str] = field(default_factory=lambda: {"INBOX": "INBOX", "UNREAD": "UNREAD"})
     hidden_labels: set[str] = field(default_factory=set)
     failures: list[Failure] = field(default_factory=list)
     calls: list[str] = field(default_factory=list)
@@ -54,7 +54,11 @@ class FakeGmail:
         headers = {"Subject": "Secret plans", "To": "owner@example.com"}
         if sender is not None:
             headers["FROM"] = sender
-        self.messages[message_id] = {"headers": headers, "labels": {"INBOX"}, "days_old": days_old}
+        self.messages[message_id] = {
+            "headers": headers,
+            "labels": {"INBOX", "UNREAD"},
+            "days_old": days_old,
+        }
         self._record("messagesAdded", message_id)
 
     def _record(self, change: str, message_id: str) -> None:
@@ -167,7 +171,7 @@ class FakeGmail:
             self.hidden_labels.clear()
             return httpx2.Response(409)
         self.labels_created += 1
-        self.labels[name] = f"Label_{self.labels_created}"
+        self.labels[name] = f"Created_{self.labels_created}"
         return _ok(id=self.labels[name], name=name)
 
 
