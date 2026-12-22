@@ -36,4 +36,22 @@ Run `task --list` to see every task. `task run` starts the service with the vari
 
 The service stops at startup and names the variable when a required one is missing or a value is invalid. A blank value counts as missing.
 
+### Rules
+
+```yaml
+rules:
+  - match:
+      from: "@newsletter.com"
+    actions:
+      - type: label
+        label: Newsletters
+      - type: archive
+```
+
+- `from` matches any part of the sender, ignoring case, for example `Weekly <hi@newsletter.com>`.
+- Every matching rule applies, in file order. An action that several rules ask for runs once.
+- `label` creates the label when it does not exist. `archive` removes the email from the inbox.
+- Edits apply to the next notification without a restart.
+- Keys are lowercase, and unknown or repeated keys are errors. An invalid file stops startup; an invalid edit is logged and the last good rules stay active.
+
 Setup guide: [Gmail OAuth](docs/guides/gmail-oauth.md).
