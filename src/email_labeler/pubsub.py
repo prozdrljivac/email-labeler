@@ -84,10 +84,12 @@ class TokenVerifier:
             raise InvalidTokenError("wrong service account")
 
     async def _certificates(self, key_id: str) -> Mapping[str, str]:
+        # Without the lock, so a slow fetch for a forged token does not delay genuine pushes.
+        if self._is_fresh(key_id):
+            return self._certs
         async with self._fetching:
             now = time.monotonic()
-            wanted = key_id not in self._certs or now - self._fetched_at > CERTS_REFRESH_AGE
-            if wanted and now >= self._next_fetch_at:
+            if not self._is_fresh(key_id) and now >= self._next_fetch_at:
                 await self._fetch()
                 now = time.monotonic()
             if key_id in self._certs and now - self._fetched_at <= CERTS_MAX_AGE:
@@ -95,6 +97,10 @@ class TokenVerifier:
             if self._failure:
                 raise CertificatesUnavailableError(self._failure)
             raise InvalidTokenError("unknown signing key")
+
+    def _is_fresh(self, key_id: str) -> bool:
+        age = time.monotonic() - self._fetched_at
+        return key_id in self._certs and age <= CERTS_REFRESH_AGE
 
     async def _fetch(self) -> None:
         try:
