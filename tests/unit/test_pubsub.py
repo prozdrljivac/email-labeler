@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import json
 import time
@@ -59,6 +60,17 @@ async def test_a_token_from_the_subscription_is_accepted(
     await verifier.verify(f"{scheme} {KEY.token()}")
 
 
+async def test_the_short_issuer_is_accepted(verifier: TokenVerifier) -> None:
+    await verifier.verify(f"Bearer {KEY.token(iss='accounts.google.com')}")
+
+
+@pytest.mark.parametrize(("claim", "offset"), [("exp", -5), ("iat", 5)])
+async def test_a_small_clock_difference_is_accepted(
+    verifier: TokenVerifier, claim: str, offset: int
+) -> None:
+    await verifier.verify(f"Bearer {KEY.token(**{claim: int(time.time()) + offset})}")
+
+
 @pytest.mark.parametrize(
     "claims",
     [
@@ -68,8 +80,8 @@ async def test_a_token_from_the_subscription_is_accepted(
         {"email_verified": False},
         {"email_verified": "true"},
         {"iss": "https://evil.example.com"},
-        {"exp": int(time.time()) - 60},
-        {"iat": int(time.time()) + 3600},
+        {"exp": int(time.time()) - 15},
+        {"iat": int(time.time()) + 600},
     ],
 )
 async def test_a_token_with_a_wrong_claim_is_refused(
@@ -93,6 +105,7 @@ def _segment(value: object) -> str:
         f"Basic {KEY.token()}",
         "Bearer a.b.c",
         "Bearer é.é.é",
+        f"Bearer {base64.urlsafe_b64encode(b'[' * 99_999).decode()}.e30.AAAA",
         f"Bearer {KEY.token()[:-8]}AAAAAAAA",
         f"Bearer {_segment({'alg': 'none', 'kid': 'current'})}.{_segment({})}.",
         f"Bearer {_segment({'alg': 'RS256'})}.{_segment({})}.AAAA",
@@ -103,6 +116,8 @@ def _segment(value: object) -> str:
 async def test_a_missing_or_forged_token_is_refused(
     verifier: TokenVerifier, authorization: str | None
 ) -> None:
+    await verifier.verify(f"Bearer {KEY.token()}")  # Certificates are cached from here on.
+
     with pytest.raises(InvalidTokenError):
         await verifier.verify(authorization)
 
@@ -149,16 +164,77 @@ async def test_a_new_signing_key_is_picked_up_after_a_minute(
     assert google.certificate_fetches == 2
 
 
-@pytest.mark.parametrize("failure", [500, 404, httpx2.ConnectError("down")])
+@pytest.mark.parametrize("failure", [500, 404, 200, httpx2.ConnectError("down")])
 async def test_unavailable_certificates_are_not_a_refusal(
-    verifier: TokenVerifier, google: FakeGoogle, failure: int | Exception
+    verifier: TokenVerifier, google: FakeGoogle, clock: Clock, failure: int | Exception
 ) -> None:
     google.certificate_failures.append(failure)
 
+    for _ in range(3):
+        with pytest.raises(CertificatesUnavailableError):
+            await verifier.verify(f"Bearer {KEY.token()}")
+    assert google.certificate_fetches == 1
+
+    clock.now += 5
+    await verifier.verify(f"Bearer {KEY.token()}")
+
+
+async def test_a_fetch_that_times_out_is_not_repeated_at_once(
+    verifier: TokenVerifier, google: FakeGoogle, clock: Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def time_out(*_: object) -> httpx2.Response:
+        google.certificate_fetches += 1
+        clock.now += 10
+        raise httpx2.ReadTimeout("slow")
+
+    monkeypatch.setattr(httpx2.AsyncClient, "get", time_out)
+
+    results = await asyncio.gather(
+        *(verifier.verify(f"Bearer {KEY.token()}") for _ in range(5)), return_exceptions=True
+    )
+
+    assert {type(result) for result in results} == {CertificatesUnavailableError}
+    assert google.certificate_fetches == 1
+
+
+async def test_known_keys_stay_valid_for_hours_while_certificates_are_unavailable(
+    verifier: TokenVerifier, google: FakeGoogle, clock: Clock
+) -> None:
+    await verifier.verify(f"Bearer {KEY.token()}")
+    google.certificate_failures.extend([503] * 10)
+
+    clock.now += 6 * 3600
+    await verifier.verify(f"Bearer {KEY.token()}")
+
+    clock.now += 5
     with pytest.raises(CertificatesUnavailableError):
         await verifier.verify(f"Bearer {KEY.token()}")
 
+
+async def test_a_withdrawn_key_is_refused_after_a_refresh(
+    verifier: TokenVerifier, google: FakeGoogle, clock: Clock
+) -> None:
     await verifier.verify(f"Bearer {KEY.token()}")
+    google.keys = [OTHER]
+
+    clock.now += 3601
+    with pytest.raises(InvalidTokenError):
+        await verifier.verify(f"Bearer {KEY.token()}")
+
+
+async def test_simultaneous_forged_tokens_cause_one_fetch(
+    verifier: TokenVerifier, google: FakeGoogle, clock: Clock
+) -> None:
+    await verifier.verify(f"Bearer {KEY.token()}")
+    clock.now += 61
+    forged = [f"{_segment({'alg': 'RS256', 'kid': str(n)})}.{_segment({})}.AAAA" for n in range(20)]
+
+    results = await asyncio.gather(
+        *(verifier.verify(f"Bearer {token}") for token in forged), return_exceptions=True
+    )
+
+    assert {type(result) for result in results} == {InvalidTokenError}
+    assert google.certificate_fetches == 2
 
 
 def body(data: str) -> bytes:

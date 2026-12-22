@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import time
 from collections.abc import Mapping
@@ -9,8 +10,12 @@ from pydantic import BaseModel, Field, ValidationError
 
 CERTS_URL = "https://www.googleapis.com/oauth2/v1/certs"
 ISSUERS = ("https://accounts.google.com", "accounts.google.com")
-CERTS_LIFETIME = 3600
-CERTS_MIN_AGE = 60
+# Google allows caching its certificates for hours. Refreshing earlier leaves room for outages.
+CERTS_REFRESH_AGE = 3600
+CERTS_MAX_AGE = 6 * 3600
+# Forged tokens can name unknown keys, so they must not cause a fetch each.
+FETCH_INTERVAL = 60
+FETCH_INTERVAL_AFTER_FAILURE = 5
 
 
 class InvalidTokenError(Exception):
@@ -52,7 +57,10 @@ class TokenVerifier:
         self._audience = audience
         self._service_account = service_account
         self._certs: Mapping[str, str] = {}
+        self._fetching = asyncio.Lock()
         self._fetched_at = float("-inf")
+        self._next_fetch_at = float("-inf")
+        self._failure = ""
 
     async def verify(self, authorization: str | None) -> None:
         scheme, _, token = (authorization or "").partition(" ")
@@ -66,8 +74,8 @@ class TokenVerifier:
             claims = jwt.decode(
                 token, certs=certs, audience=self._audience, clock_skew_in_seconds=10
             )
-        # google-auth lets some errors for malformed tokens through as ValueError.
-        except (GoogleAuthError, ValueError) as error:
+        # google-auth lets some errors for malformed tokens through.
+        except (GoogleAuthError, ValueError, RecursionError) as error:
             raise InvalidTokenError(type(error).__name__) from None
 
         if claims.get("iss") not in ISSUERS:
@@ -76,17 +84,31 @@ class TokenVerifier:
             raise InvalidTokenError("wrong service account")
 
     async def _certificates(self, key_id: str) -> Mapping[str, str]:
-        age = time.monotonic() - self._fetched_at
-        # Google rotates its keys, so an unknown one is worth a fetch. The minimum age
-        # keeps forged tokens from causing a fetch each.
-        if age > CERTS_LIFETIME or (key_id not in self._certs and age > CERTS_MIN_AGE):
-            try:
-                response = await self._http.get(CERTS_URL)
-                self._certs = response.raise_for_status().json()
-            except (httpx2.HTTPError, ValueError) as error:
-                raise CertificatesUnavailableError(type(error).__name__) from None
+        async with self._fetching:
+            now = time.monotonic()
+            wanted = key_id not in self._certs or now - self._fetched_at > CERTS_REFRESH_AGE
+            if wanted and now >= self._next_fetch_at:
+                await self._fetch()
+                now = time.monotonic()
+            if key_id in self._certs and now - self._fetched_at <= CERTS_MAX_AGE:
+                return self._certs
+            if self._failure:
+                raise CertificatesUnavailableError(self._failure)
+            raise InvalidTokenError("unknown signing key")
+
+    async def _fetch(self) -> None:
+        try:
+            response = await self._http.get(CERTS_URL)
+            self._certs = response.raise_for_status().json()
+        except (httpx2.HTTPError, ValueError) as error:
+            self._failure = type(error).__name__
+            interval = FETCH_INTERVAL_AFTER_FAILURE
+        else:
+            self._failure = ""
             self._fetched_at = time.monotonic()
-        return self._certs
+            interval = FETCH_INTERVAL
+        # Counted from the end, because a fetch can take longer than the interval.
+        self._next_fetch_at = time.monotonic() + interval
 
 
 def parse_notification(body: bytes) -> Notification:

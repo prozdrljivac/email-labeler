@@ -23,6 +23,9 @@ class MailProcessor:
         self._store = store
         self._rescan_days = rescan_days
         self._lock = asyncio.Lock()
+        # Lets a retry continue where the last attempt stopped. Otherwise a backlog beyond
+        # Gmail's quota per minute would fail at the same point every time.
+        self._handled: set[str] = set()
 
     async def process_new_mail(self) -> None:
         async with self._lock:
@@ -49,9 +52,12 @@ class MailProcessor:
     async def _finish(self, message_ids: list[str], position: int) -> None:
         rules = self._rules.current()
         for message_id in message_ids:
-            await self._organize(message_id, rules)
+            if message_id not in self._handled:
+                await self._organize(message_id, rules)
+                self._handled.add(message_id)
         # Saved last: a failure above leaves the position, so the batch runs again.
         self._store.save_processed(position, datetime.now(UTC))
+        self._handled.clear()
 
     async def _organize(self, message_id: str, rules: RuleSet) -> None:
         try:
