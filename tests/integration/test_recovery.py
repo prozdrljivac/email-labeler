@@ -78,6 +78,18 @@ def test_an_interrupted_rescan_starts_over(
     assert "News" in gmail.labels_of("today")
 
 
+def test_a_repeated_rescan_continues_where_it_stopped(
+    expired: TestClient, gmail: FakeGmail
+) -> None:
+    gmail.fail("/messages/six days", 403, 403, 403)
+    assert notify(expired) == 503
+
+    assert notify(expired) == 204
+
+    assert gmail.count("GET /messages/today") == 1
+    assert "News" in gmail.labels_of("six days")
+
+
 def test_mail_that_arrives_during_a_rescan_is_processed_next(
     expired: TestClient, gmail: FakeGmail, monkeypatch: pytest.MonkeyPatch
 ) -> None:
