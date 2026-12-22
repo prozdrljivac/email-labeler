@@ -1,5 +1,7 @@
 import asyncio
+import traceback
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 
 import httpx2
 import pytest
@@ -50,10 +52,12 @@ async def test_profile(client: GmailClient) -> None:
 
 
 async def test_watch_covers_the_inbox_only(client: GmailClient, gmail: FakeGmail) -> None:
+    gmail.watch_expires_at = datetime(2026, 12, 29, 9, 30, tzinfo=UTC)
+
     watch = await client.watch("projects/demo/topics/gmail")
 
     assert watch.history_id == 100
-    assert watch.expires_at.isoformat() == "2026-12-23T04:26:40+00:00"
+    assert watch.expires_at == gmail.watch_expires_at
     assert gmail.watches == [
         {
             "topicName": "projects/demo/topics/gmail",
@@ -68,7 +72,7 @@ async def test_new_mail_reads_every_page_once_per_message(
 ) -> None:
     for number in range(5):
         gmail.receive(f"m{number}", "a@news.com")
-    gmail.history.append((106, "m0"))
+    gmail.history.append((106, "messagesAdded", "m0"))
 
     mail = await client.new_mail(since=101)
 
@@ -113,12 +117,11 @@ async def test_search_reads_every_page(client: GmailClient, gmail: FakeGmail) ->
     for number in range(5):
         gmail.receive(f"m{number}", "a@news.com")
 
-    assert await client.search("in:inbox newer_than:7d") == ["m0", "m1", "m2", "m3", "m4"]
-    assert set(gmail.queries) == {"in:inbox newer_than:7d"}
+    assert await client.search("in:inbox newer_than:7d") == ["m4", "m3", "m2", "m1", "m0"]
 
 
 async def test_search_without_results(client: GmailClient) -> None:
-    assert await client.search("in:inbox") == []
+    assert await client.search("in:inbox newer_than:7d") == []
 
 
 @pytest.mark.parametrize(
@@ -130,6 +133,16 @@ async def test_sender(
     gmail.receive("m1", header)
 
     assert await client.sender("m1") == sender
+
+
+async def test_a_sender_header_without_a_value_is_empty(
+    client: GmailClient, gmail: FakeGmail, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    response = httpx2.Response(200, json={"payload": {"headers": [{"name": "From"}]}})
+    monkeypatch.setattr(gmail, "_message", lambda *_: response)
+    gmail.receive("m1", "")
+
+    assert await client.sender("m1") == ""
 
 
 async def test_sender_of_a_deleted_message_is_not_found(client: GmailClient) -> None:
@@ -199,18 +212,28 @@ async def test_a_label_gmail_neither_lists_nor_creates_is_rejected(
         await client.organize("m1", labels=["News"], archive=False)
 
 
+@pytest.mark.parametrize("labels", [["News"], ["News", "Work"], ["Work", "News"]])
 async def test_a_label_deleted_in_gmail_is_created_again(
+    client: GmailClient, gmail: FakeGmail, labels: list[str]
+) -> None:
+    gmail.receive("m1", "a@news.com")
+    gmail.receive("m2", "a@news.com")
+    await client.organize("m1", labels=["News"], archive=False)
+    del gmail.labels["News"]
+
+    await client.organize("m2", labels=labels, archive=False)
+
+    assert gmail.labels_of("m2") == {"INBOX", *labels}
+
+
+async def test_a_conflict_while_organizing_can_be_tried_again_later(
     client: GmailClient, gmail: FakeGmail
 ) -> None:
     gmail.receive("m1", "a@news.com")
-    await client.organize("m1", labels=["News"], archive=False)
-    gmail.messages["m1"]["labels"] = {"INBOX"}
-    del gmail.labels["News"]
-    gmail.labels["Other"] = "Label_9"
+    gmail.fail("/modify", 409)
 
-    await client.organize("m1", labels=["News"], archive=False)
-
-    assert gmail.labels_of("m1") == {"INBOX", "News"}
+    with pytest.raises(UnavailableError):
+        await client.organize("m1", labels=[], archive=True)
 
 
 @pytest.mark.parametrize("labels", [["News"], []])
@@ -254,14 +277,13 @@ async def test_retries_wait_longer_each_time(
             waits.append(seconds)
 
     monkeypatch.setattr("email_labeler.gmail.asyncio.sleep", sleep)
+    monkeypatch.setattr("email_labeler.gmail.random.uniform", lambda low, high: high)
     client._retry_delay = 1
     gmail.fail("/profile", 503, 503)
 
     await client.profile()
 
-    assert len(waits) == 2
-    assert 1 <= waits[0] <= 1.5
-    assert 2 <= waits[1] <= 3
+    assert waits == [1.5, 3]
 
 
 async def test_a_refused_request_is_not_retried(client: GmailClient, gmail: FakeGmail) -> None:
@@ -289,7 +311,7 @@ async def test_concurrent_calls_share_one_refresh(client: GmailClient, gmail: Fa
 
 
 async def test_a_revoked_refresh_token_is_rejected(client: GmailClient, gmail: FakeGmail) -> None:
-    gmail.refresh_token = "another"
+    gmail.credentials["refresh_token"] = "another"
 
     with pytest.raises(CredentialsRejectedError):
         await client.profile()
@@ -320,13 +342,25 @@ async def test_an_unexpected_response_is_unavailable(client: GmailClient, gmail:
         await client.profile()
 
 
-@pytest.mark.parametrize("status", [200, 400, 401, 404, 409, 503])
-async def test_errors_do_not_reveal_response_content(
-    client: GmailClient, gmail: FakeGmail, status: int
+@pytest.mark.parametrize("path", ["/profile", "/token"])
+@pytest.mark.parametrize("outcome", [200, 400, 401, 404, 409, 503, httpx2.ReadError("friend")])
+async def test_errors_do_not_reveal_secrets_or_response_content(
+    client: GmailClient, gmail: FakeGmail, path: str, outcome: int | Exception
 ) -> None:
-    gmail.fail("/profile", status, status, status)
+    gmail.fail(path, outcome, outcome, outcome)
 
     with pytest.raises(GmailError) as caught:
         await client.profile()
 
-    assert "friend" not in str(caught.value)
+    # Follows chained exceptions, as logs and Sentry do. Source lines are left out.
+    text = "".join(
+        line for line in traceback.format_exception(caught.value) if not line.startswith("  File")
+    )
+    # Sentry also attaches the local variables of every frame.
+    text += "".join(
+        repr(frame.f_locals)
+        for frame, _ in traceback.walk_tb(caught.tb)
+        if frame.f_globals["__name__"] == "email_labeler.gmail"
+    )
+    for secret in ("friend", "client-secret", "refresh-token", "access-1"):
+        assert secret not in text

@@ -1,5 +1,4 @@
 import asyncio
-import logging
 import random
 from collections.abc import Mapping, Sequence
 from datetime import datetime
@@ -7,9 +6,8 @@ from datetime import datetime
 import httpx2
 from pydantic import BaseModel, Field, ValidationError
 
-logger = logging.getLogger(__name__)
-
-API_URL = "https://gmail.googleapis.com"
+# "me" keeps the mailbox address out of URLs, which HTTP clients log.
+API_URL = "https://gmail.googleapis.com/gmail/v1/users/me"
 TOKEN_URL = "https://oauth2.googleapis.com/token"  # noqa: S105
 ATTEMPTS = 3
 
@@ -36,7 +34,7 @@ class RejectedError(GmailError):
     """Gmail will never accept this request."""
 
 
-class _ConflictError(GmailError):
+class _ConflictError(UnavailableError):
     pass
 
 
@@ -80,7 +78,7 @@ class _MessagePage(BaseModel):
 
 class _Header(BaseModel):
     name: str
-    value: str
+    value: str = ""
 
 
 class _Payload(BaseModel):
@@ -112,8 +110,6 @@ class GmailClient:
         client_id: str,
         client_secret: str,
         refresh_token: str,
-        api_url: str = API_URL,
-        token_url: str = TOKEN_URL,
         retry_delay: float = 1.0,
     ) -> None:
         self._http = http
@@ -123,11 +119,9 @@ class GmailClient:
             "client_secret": client_secret,
             "refresh_token": refresh_token,
         }
-        # "me" keeps the mailbox address out of URLs, which HTTP clients log.
-        self._base = f"{api_url}/gmail/v1/users/me"
-        self._token_url = token_url
         self._retry_delay = retry_delay
-        self._access_token: str | None = None
+        self._access_token = ""
+        self._refreshes = 0
         self._refreshing = asyncio.Lock()
         self._label_ids: dict[str, str] = {}
 
@@ -189,11 +183,11 @@ class GmailClient:
 
     async def organize(self, message_id: str, *, labels: Sequence[str], archive: bool) -> None:
         """Add labels, creating missing ones, and optionally archive, in one change."""
-        known = all(name.casefold() in self._label_ids for name in labels)
+        used_cache = any(name.casefold() in self._label_ids for name in labels)
         try:
             await self._modify(message_id, labels, archive)
         except NotFoundError, RejectedError:
-            if not labels or not known:
+            if not used_cache:
                 raise
             # A remembered label may have been deleted in Gmail since.
             self._label_ids.clear()
@@ -234,11 +228,23 @@ class GmailClient:
         params: Mapping[str, str] | None = None,
         json: Json | None = None,
     ) -> T:
-        token = self._access_token or await self._refresh(None)
-        response = await self._send(method, self._base + path, token, params=params, json=json)
+        # Secrets stay out of local variables, because Sentry attaches those to errors.
+        def request() -> httpx2.Request:
+            return self._http.build_request(
+                method,
+                API_URL + path,
+                params=params,
+                json=json,
+                headers={"Authorization": f"Bearer {self._access_token}"},
+            )
+
+        if not self._access_token:
+            await self._refresh(self._refreshes)
+        refreshes = self._refreshes
+        response = await self._send(request())
         if response.status_code == httpx2.codes.UNAUTHORIZED:
-            token = await self._refresh(token)
-            response = await self._send(method, self._base + path, token, params=params, json=json)
+            await self._refresh(refreshes)
+            response = await self._send(request())
 
         operation = f"{method} {path}"
         match response.status_code:
@@ -252,38 +258,29 @@ class GmailClient:
                 raise RejectedError(f"{operation}: HTTP {status}")
         return _parse(model, response, operation)
 
-    async def _refresh(self, stale: str | None) -> str:
+    async def _refresh(self, seen: int) -> None:
         async with self._refreshing:
             # Another call may have refreshed the token while this one waited.
-            if self._access_token is None or self._access_token == stale:
-                response = await self._send("POST", self._token_url, None, data=self._grant)
-                if not response.is_success:
-                    raise CredentialsRejectedError(
-                        f"token refresh refused: HTTP {response.status_code}"
-                    )
-                self._access_token = _parse(_Token, response, "token refresh").access_token
-            return self._access_token
+            if self._refreshes != seen:
+                return
+            response = await self._send(
+                self._http.build_request("POST", TOKEN_URL, data=self._grant)
+            )
+            if not response.is_success:
+                raise CredentialsRejectedError(
+                    f"token refresh refused: HTTP {response.status_code}"
+                )
+            self._access_token = _parse(_Token, response, "token refresh").access_token
+            self._refreshes += 1
 
-    async def _send(
-        self,
-        method: str,
-        url: str,
-        token: str | None,
-        *,
-        params: Mapping[str, str] | None = None,
-        json: Json | None = None,
-        data: Mapping[str, str] | None = None,
-    ) -> httpx2.Response:
-        headers = {"Authorization": f"Bearer {token}"} if token else {}
+    async def _send(self, request: httpx2.Request) -> httpx2.Response:
         failure = ""
         for attempt in range(ATTEMPTS):
             if attempt:
                 backoff = self._retry_delay * 2 ** (attempt - 1)
                 await asyncio.sleep(backoff * random.uniform(1, 1.5))  # noqa: S311
             try:
-                response = await self._http.request(
-                    method, url, params=params, json=json, data=data, headers=headers
-                )
+                response = await self._http.send(request)
             except httpx2.RequestError as error:
                 failure = type(error).__name__
                 continue
@@ -293,7 +290,7 @@ class GmailClient:
                 failure = f"HTTP {response.status_code}"
                 continue
             return response
-        raise UnavailableError(f"{method} {httpx2.URL(url).path}: {failure}")
+        raise UnavailableError(f"{request.method} {request.url.path}: {failure}")
 
 
 def _parse[T: BaseModel](model: type[T], response: httpx2.Response, operation: str) -> T:
