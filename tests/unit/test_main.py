@@ -24,33 +24,39 @@ def test_valid_configuration_starts_the_server(serve: Mock) -> None:
     assert options == {"host": "0.0.0.0", "port": 8000, "log_config": None, "access_log": False}
 
 
-def test_missing_variable_stops_startup(serve: Mock, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("GMAIL_CLIENT_ID")
-
-    with pytest.raises(SystemExit, match="GMAIL_CLIENT_ID"):
+def assert_startup_fails(caplog: pytest.LogCaptureFixture, reason: str) -> None:
+    with pytest.raises(SystemExit) as caught:
         main()
 
+    assert caught.value.code == 1
+    assert reason in caplog.text
+
+
+def test_missing_variable_stops_startup(
+    serve: Mock, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.delenv("GMAIL_CLIENT_ID")
+
+    assert_startup_fails(caplog, "GMAIL_CLIENT_ID")
     serve.assert_not_called()
 
 
-def test_unknown_key_in_the_rules_stops_startup(serve: Mock, rules_file: Path) -> None:
+def test_unknown_key_in_the_rules_stops_startup(
+    serve: Mock, rules_file: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     rules_file.write_text(rules_file.read_text().replace("match:", "Match:"))
 
-    with pytest.raises(SystemExit, match=r"rules\.0\.Match"):
-        main()
-
+    assert_startup_fails(caplog, "rules.0.Match")
     serve.assert_not_called()
 
 
 def test_a_malformed_sentry_dsn_stops_startup_without_showing_it(
-    serve: Mock, monkeypatch: pytest.MonkeyPatch
+    serve: Mock, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     monkeypatch.setenv("SENTRY_DSN", "https://secret-key")
 
-    with pytest.raises(SystemExit, match="SENTRY_DSN") as caught:
-        main()
-
-    assert "secret-key" not in str(caught.value)
+    assert_startup_fails(caplog, "SENTRY_DSN")
+    assert "secret-key" not in caplog.text
     serve.assert_not_called()
 
 
