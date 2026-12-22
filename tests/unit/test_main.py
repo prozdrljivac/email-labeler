@@ -11,7 +11,7 @@ from email_labeler.main import main
 def serve(environment: dict[str, str], rules_file: Path, monkeypatch: pytest.MonkeyPatch) -> Mock:
     serve = Mock()
     monkeypatch.setattr("uvicorn.run", serve)
-    monkeypatch.setattr("email_labeler.main.configure_logging", Mock())
+    monkeypatch.setattr("email_labeler.main.configure_logging", serve.configure_logging)
     monkeypatch.setenv("RULES_PATH", str(rules_file))
     return serve
 
@@ -19,6 +19,7 @@ def serve(environment: dict[str, str], rules_file: Path, monkeypatch: pytest.Mon
 def test_valid_configuration_starts_the_server(serve: Mock) -> None:
     main()
 
+    serve.configure_logging.assert_called_once_with()
     (app,), options = serve.call_args
     assert isinstance(app, FastAPI)
     assert options == {"host": "0.0.0.0", "port": 8000, "log_config": None, "access_log": False}

@@ -82,7 +82,9 @@ def test_a_rescan_reaches_sentry_with_the_count(
 
     notify(app)
 
-    assert any("Rescanned 1 inbox messages from the last 7" in m for m in sentry.messages())
+    events = [(str(item.get("message")), item.get("level")) for item in sentry.items]
+    assert any("Rescanned 1 inbox messages from the last 7" in m for m, _ in events)
+    assert {level for message, level in events if "Rescanned" in message} == {"warning"}
 
 
 def test_a_renewed_watch_checks_in(sentry: Sent, app: TestClient) -> None:
@@ -149,10 +151,16 @@ def test_nothing_personal_reaches_the_logs_or_sentry(
 
     crash = Mock(side_effect=RuntimeError("unexpected"))
     monkeypatch.setattr("email_labeler.rules.RuleSet.actions_for", crash)
+    app.cookies.set("friend", "1")
     with pytest.raises(RuntimeError):
-        notify(app)
+        app.post("/webhook?friend=1", json=notification(), headers={"X-Friend": "1"})
 
-    assert app.post("/webhook?friend=1", json={}, headers={"X-Friend": "1"}).status_code == 204
+    requests = [item["request"] for item in sentry.items if "request" in item]
+    assert requests
+    for request in requests:
+        assert not request.get("headers")
+        assert not request.keys() & {"query_string", "cookies", "data", "env"}
+    assert not any("user" in item for item in sentry.items)
 
     events = json.dumps(sentry.items)
     assert "Message m2 cannot be organized" in events
