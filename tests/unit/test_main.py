@@ -1,6 +1,7 @@
 from unittest.mock import Mock
 
 import pytest
+from fastapi import FastAPI
 
 from email_labeler import main
 from email_labeler.settings import SettingsError
@@ -26,4 +27,6 @@ def test_valid_configuration_starts_the_server(monkeypatch: pytest.MonkeyPatch) 
 
     main.main()
 
-    serve.assert_called_once()
+    (app,), options = serve.call_args
+    assert isinstance(app, FastAPI)
+    assert options == {"host": "0.0.0.0", "port": 8000}

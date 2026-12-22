@@ -1,5 +1,6 @@
 # secrets and local config
 .env
+client_secret*.json
 config.yaml
 
 # local working docs
@@ -22,4 +23,5 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 *.db
+*.db-*
 dist/

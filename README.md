@@ -34,6 +34,6 @@ Run `task --list` to see every task. `task run` starts the service with the vari
 | `DATABASE_PATH` | no | SQLite file, default `/data/email-labeler.db` |
 | `RESCAN_DAYS` | no | Days of inbox mail to rescan after a long outage, default `7` |
 
-The service stops at startup and names the variable when a required one is missing or a value is invalid. An empty value counts as missing.
+The service stops at startup and names the variable when a required one is missing or a value is invalid. A blank value counts as missing.
 
 Setup guide: [Gmail OAuth](docs/guides/gmail-oauth.md).

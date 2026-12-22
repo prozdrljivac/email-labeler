@@ -63,6 +63,17 @@ def test_missing_or_blank_required_value_is_named(
         load_settings()
 
 
+@pytest.mark.parametrize("value", ["", "   "])
+def test_blank_optional_values_fall_back_to_the_defaults(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    defaults = load_settings()
+    for name in OPTIONAL:
+        monkeypatch.setenv(name, value)
+
+    assert load_settings() == defaults
+
+
 def test_every_problem_is_reported_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("GMAIL_CLIENT_ID")
     monkeypatch.setenv("RESCAN_DAYS", "0")
@@ -76,15 +87,44 @@ def test_every_problem_is_reported_at_once(monkeypatch: pytest.MonkeyPatch) -> N
     ]
 
 
-def test_malformed_topic_name_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("PUBSUB_TOPIC_NAME", "gmail")
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("PUBSUB_TOPIC_NAME", "gmail"),
+        ("PUBSUB_TOPIC_NAME", "projects/demo"),
+        ("PUBSUB_TOPIC_NAME", "projects/demo/topics/"),
+        ("PUBSUB_TOPIC_NAME", "x/projects/demo/topics/gmail"),
+        ("RESCAN_DAYS", "0"),
+        ("RESCAN_DAYS", "a week"),
+    ],
+)
+def test_invalid_value_is_rejected(monkeypatch: pytest.MonkeyPatch, name: str, value: str) -> None:
+    monkeypatch.setenv(name, value)
 
-    with pytest.raises(SettingsError, match=r"^PUBSUB_TOPIC_NAME: "):
+    with pytest.raises(SettingsError, match=rf"^{name}: "):
         load_settings()
 
 
-def test_secrets_do_not_appear_in_the_representation() -> None:
+def test_one_rescan_day_is_accepted(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("RESCAN_DAYS", "1")
+
+    assert load_settings().rescan_days == 1
+
+
+def test_errors_do_not_reveal_secrets(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("GMAIL_CLIENT_ID")
+
+    with pytest.raises(SettingsError) as caught:
+        load_settings()
+
+    assert "client-secret" not in str(caught.value)
+    assert "refresh-token" not in str(caught.value)
+
+
+def test_secrets_do_not_appear_in_the_representation(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SENTRY_DSN", "https://key@sentry.example.com/1")
+
     representation = repr(load_settings())
 
-    assert "client-secret" not in representation
-    assert "refresh-token" not in representation
+    for secret in ("client-secret", "refresh-token", "sentry.example.com"):
+        assert secret not in representation
