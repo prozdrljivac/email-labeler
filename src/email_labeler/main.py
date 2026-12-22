@@ -1,17 +1,25 @@
 import sys
 
 import uvicorn
+from sentry_sdk.utils import BadDsn
 
 from email_labeler.app import create_app
+from email_labeler.observability import configure_logging, configure_sentry
 from email_labeler.rules import RulesError
 from email_labeler.settings import SettingsError, load_settings
 
 
 def main() -> None:
+    configure_logging()
     try:
-        app = create_app(load_settings())
+        settings = load_settings()
+        if settings.sentry_dsn:
+            configure_sentry(settings.sentry_dsn.get_secret_value())
+        app = create_app(settings)
     except (SettingsError, RulesError) as error:
         sys.exit(f"Invalid configuration:\n{error}")
+    except BadDsn:
+        sys.exit("Invalid configuration:\nSENTRY_DSN: not a Sentry DSN")
 
     # The container is only reachable through the cluster ingress.
-    uvicorn.run(app, host="0.0.0.0", port=8000)  # noqa: S104
+    uvicorn.run(app, host="0.0.0.0", port=8000, log_config=None, access_log=False)  # noqa: S104
