@@ -5,6 +5,7 @@ import httpx2
 import pytest
 from fastapi.testclient import TestClient
 
+from email_labeler.gmail import GmailClient
 from tests.fake_gmail import FakeGmail
 from tests.fake_google import notification
 from tests.integration.conftest import StartApp, load, wait_until
@@ -108,6 +109,25 @@ def test_mail_that_arrives_during_a_rescan_is_processed_next(
     assert "News" in gmail.labels_of("meanwhile")
 
 
+def test_mail_that_arrives_right_after_the_search_is_processed_next(
+    expired: TestClient, gmail: FakeGmail, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    search = GmailClient.search
+
+    async def search_then_receive(client: GmailClient, query: str) -> list[str]:
+        found = await search(client, query)
+        gmail.receive("meanwhile", "a@news.com")
+        return found
+
+    monkeypatch.setattr(GmailClient, "search", search_then_receive)
+    notify(expired)
+    assert "News" not in gmail.labels_of("meanwhile")
+
+    notify(expired)
+
+    assert "News" in gmail.labels_of("meanwhile")
+
+
 def test_the_first_start_rescans_one_day(
     start_app: StartApp, gmail: FakeGmail, database: Path
 ) -> None:
@@ -168,6 +188,25 @@ def test_mail_since_the_first_watch_is_processed_when_the_first_run_is_late(
         assert "News" in gmail.labels_of(name)
     assert gmail.count("GET /messages/m2") == 1
     assert load(database).last_processed_at is not None
+
+
+def test_mail_that_arrives_during_the_first_run_is_processed_next(
+    start_app: StartApp, gmail: FakeGmail, database: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    search = GmailClient.search
+
+    async def receive_then_search(client: GmailClient, query: str) -> list[str]:
+        gmail.receive("meanwhile", "a@news.com")
+        gmail.messages["meanwhile"]["labels"].remove("INBOX")
+        return await search(client, query)
+
+    monkeypatch.setattr(GmailClient, "search", receive_then_search)
+    with start_app() as client:
+        wait_until(lambda: load(database).watch_expires_at is not None)
+        assert notify(client) == 204
+        assert notify(client) == 204
+
+    assert "News" in gmail.labels_of("meanwhile")
 
 
 def test_a_first_run_after_the_watch_position_expired_rescans_the_full_period(

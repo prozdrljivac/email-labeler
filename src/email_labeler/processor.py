@@ -1,11 +1,10 @@
 import asyncio
 import logging
-from collections.abc import Sequence
 from datetime import UTC, datetime
 
 import sentry_sdk
 
-from email_labeler.gmail import GmailClient, NotFoundError, RejectedError
+from email_labeler.gmail import GmailClient, NewMail, NotFoundError, RejectedError
 from email_labeler.rules import ArchiveAction, LabelAction, RuleBook, RuleSet
 from email_labeler.state import StateStore
 
@@ -47,16 +46,17 @@ class MailProcessor:
         if state.last_processed_at is None:
             # The position comes from the first watch. Mail since then counts, even if the
             # first run only succeeds days later.
-            await self._rescan(FIRST_START_DAYS, "this is the first run", mail.message_ids)
+            await self._rescan(FIRST_START_DAYS, "this is the first run", mail)
             return
         await self._finish(mail.message_ids, mail.history_id)
 
-    async def _rescan(self, days: int, reason: str, new: Sequence[str] = ()) -> None:
-        # Read before the search, so mail that arrives during the rescan is processed next.
-        position = (await self._gmail.profile()).history_id
+    async def _rescan(self, days: int, reason: str, mail: NewMail | None = None) -> None:
+        # The position is from before the search, so mail that arrives meanwhile is processed next.
+        if mail is None:
+            mail = NewMail(message_ids=[], history_id=(await self._gmail.profile()).history_id)
         found = await self._gmail.search(f"in:inbox newer_than:{days}d")
-        message_ids = list(dict.fromkeys([*new, *found]))
-        await self._finish(message_ids, position)
+        message_ids = list(dict.fromkeys([*mail.message_ids, *found]))
+        await self._finish(message_ids, mail.history_id)
         summary = f"Rescanned {len(message_ids)} inbox messages from the last {days} days: {reason}"
         logger.warning(summary)
         sentry_sdk.capture_message(summary, level="warning")
