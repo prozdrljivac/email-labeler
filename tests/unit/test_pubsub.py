@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import json
 import time
@@ -151,14 +152,57 @@ async def test_a_new_signing_key_is_picked_up_after_a_minute(
 
 @pytest.mark.parametrize("failure", [500, 404, httpx2.ConnectError("down")])
 async def test_unavailable_certificates_are_not_a_refusal(
-    verifier: TokenVerifier, google: FakeGoogle, failure: int | Exception
+    verifier: TokenVerifier, google: FakeGoogle, clock: Clock, failure: int | Exception
 ) -> None:
     google.certificate_failures.append(failure)
 
+    for _ in range(3):
+        with pytest.raises(CertificatesUnavailableError):
+            await verifier.verify(f"Bearer {KEY.token()}")
+    assert google.certificate_fetches == 1
+
+    clock.now += 5
+    await verifier.verify(f"Bearer {KEY.token()}")
+
+
+async def test_known_keys_stay_valid_for_hours_while_certificates_are_unavailable(
+    verifier: TokenVerifier, google: FakeGoogle, clock: Clock
+) -> None:
+    await verifier.verify(f"Bearer {KEY.token()}")
+    google.certificate_failures.extend([503] * 10)
+
+    clock.now += 6 * 3600
+    await verifier.verify(f"Bearer {KEY.token()}")
+
+    clock.now += 5
     with pytest.raises(CertificatesUnavailableError):
         await verifier.verify(f"Bearer {KEY.token()}")
 
+
+async def test_a_withdrawn_key_is_refused_after_a_refresh(
+    verifier: TokenVerifier, google: FakeGoogle, clock: Clock
+) -> None:
     await verifier.verify(f"Bearer {KEY.token()}")
+    google.keys = [OTHER]
+
+    clock.now += 3601
+    with pytest.raises(InvalidTokenError):
+        await verifier.verify(f"Bearer {KEY.token()}")
+
+
+async def test_simultaneous_forged_tokens_cause_one_fetch(
+    verifier: TokenVerifier, google: FakeGoogle, clock: Clock
+) -> None:
+    await verifier.verify(f"Bearer {KEY.token()}")
+    clock.now += 61
+    forged = [f"{_segment({'alg': 'RS256', 'kid': str(n)})}.{_segment({})}.AAAA" for n in range(20)]
+
+    results = await asyncio.gather(
+        *(verifier.verify(f"Bearer {token}") for token in forged), return_exceptions=True
+    )
+
+    assert {type(result) for result in results} == {InvalidTokenError}
+    assert google.certificate_fetches == 2
 
 
 def body(data: str) -> bytes:

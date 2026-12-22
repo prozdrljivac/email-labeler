@@ -146,8 +146,9 @@ def test_an_unauthenticated_push_reaches_neither_the_mailbox_nor_the_parser(
 
 
 def test_a_push_waits_while_certificates_are_unavailable(
-    start_app: StartApp, google: FakeGoogle
+    start_app: StartApp, google: FakeGoogle, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr("email_labeler.pubsub.FETCH_INTERVAL_AFTER_FAILURE", 0)
     google.certificate_failures.append(503)
 
     with start_app() as client:
