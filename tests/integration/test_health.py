@@ -170,12 +170,19 @@ def test_an_unexpected_error_counts_as_a_failing_notification(
     assert app.get("/health").json()["checks"]["processing"]["status"] == "degraded"
 
 
-def test_refused_pushes_do_not_count_as_failures(app: TestClient) -> None:
+def test_refused_pushes_do_not_change_the_failures(app: TestClient, gmail: FakeGmail) -> None:
+    gmail.credentials["refresh_token"] = "another"
+    gmail.access_token = "revoked"
+    assert app.post("/webhook", json=notification()).status_code == 503
+
     for _ in range(5):
         headers = {"Authorization": "Bearer forged"}
         assert app.post("/webhook", json=notification(), headers=headers).status_code == 401
 
-    assert app.get("/health").json()["checks"]["processing"]["status"] == "healthy"
+    assert app.get("/health").json()["checks"]["processing"] == {
+        "status": "degraded",
+        "detail": "failed 1 times in a row: CredentialsRejectedError",
+    }
 
 
 def test_an_unusable_database_makes_the_service_unready(app: TestClient, database: Path) -> None:

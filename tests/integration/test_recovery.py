@@ -160,6 +160,7 @@ def test_the_first_run_does_not_need_a_watch(
     start_app: StartApp, gmail: FakeGmail, database: Path
 ) -> None:
     gmail.receive("today", "a@news.com")
+    gmail.receive("two days", "a@news.com", days_old=2)
     gmail.fail("/watch", 400)
 
     with start_app() as client:
@@ -167,7 +168,8 @@ def test_the_first_run_does_not_need_a_watch(
         assert notify(client) == 204
 
     assert "News" in gmail.labels_of("today")
-    assert load(database).history_position == 101
+    assert "News" not in gmail.labels_of("two days")
+    assert load(database).history_position == 102
 
 
 def test_mail_since_the_first_watch_is_processed_when_the_first_run_is_late(
