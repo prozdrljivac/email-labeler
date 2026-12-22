@@ -1,12 +1,16 @@
+import asyncio
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
 from fastapi.testclient import TestClient
 
+from email_labeler.gmail import GmailClient
 from email_labeler.processor import MailProcessor
 from email_labeler.state import StateStore
 from tests.fake_gmail import FakeGmail
@@ -60,18 +64,33 @@ def test_unreachable_gmail_is_unhealthy(app: TestClient, gmail: FakeGmail) -> No
     assert response.json()["checks"]["gmail"]["detail"] == "Gmail cannot be reached"
 
 
+def test_a_hanging_gmail_is_unhealthy(app: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def hang(_: GmailClient) -> None:
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(GmailClient, "profile", hang)
+    monkeypatch.setattr("email_labeler.health.GMAIL_TIMEOUT", 0.01)
+
+    response = app.get("/health")
+
+    assert response.status_code == 503
+    assert response.json()["checks"]["gmail"]["detail"] == "Gmail cannot be reached"
+
+
 def test_gmail_is_asked_at_most_once_a_minute(
     app: TestClient, gmail: FakeGmail, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     before = gmail.count("GET /profile")
     now = 1000.0
-    monkeypatch.setattr("email_labeler.health.time.monotonic", lambda: now)
+    monkeypatch.setattr("email_labeler.health.time", SimpleNamespace(monotonic=lambda: now))
 
-    for _ in range(3):
-        app.get("/health")
+    with ThreadPoolExecutor() as pool:
+        list(pool.map(lambda _: app.get("/health"), range(5)))
+    now += 59
+    app.get("/health")
     assert gmail.count("GET /profile") == before + 1
 
-    now += 61
+    now += 2
     app.get("/health")
     assert gmail.count("GET /profile") == before + 2
 
@@ -104,7 +123,8 @@ def test_a_missing_watch_is_unhealthy(start_app: StartApp, gmail: FakeGmail) -> 
 
 
 @pytest.mark.parametrize(
-    ("failures", "status", "code"), [(1, "degraded", 200), (5, "unhealthy", 503)]
+    ("failures", "status", "code"),
+    [(1, "degraded", 200), (4, "degraded", 200), (5, "unhealthy", 503)],
 )
 def test_failing_notifications_show_up_until_one_succeeds(
     app: TestClient, gmail: FakeGmail, failures: int, status: str, code: int

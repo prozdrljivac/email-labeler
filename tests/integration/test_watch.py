@@ -1,6 +1,6 @@
 import logging
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx2
@@ -58,7 +58,9 @@ QUARTER = 15 * 60
 async def test_the_watch_is_renewed_every_day(
     run_renewal: RunRenewal, gmail: FakeGmail, database: Path
 ) -> None:
+    before = datetime.now(UTC)
     assert await run_renewal(3) == [DAY] * 3
+    after = datetime.now(UTC)
 
     assert len(gmail.watches) == 3
     assert load(database).watch_expires_at == gmail.watch_expires_at.replace(
@@ -66,7 +68,7 @@ async def test_the_watch_is_renewed_every_day(
     )
     renewed_at = load(database).last_watch_renewal_at
     assert renewed_at is not None
-    assert datetime.now(UTC) - renewed_at < timedelta(minutes=1)
+    assert before <= renewed_at <= after
 
 
 async def test_a_failed_renewal_is_repeated_every_quarter_of_an_hour(
@@ -97,7 +99,8 @@ def test_the_app_renews_the_watch_when_it_starts(
     with start_app():
         wait_until(lambda: load(database).watch_expires_at is not None)
 
-    assert len(gmail.watches) == 1
+    (watch,) = gmail.watches
+    assert watch["topicName"] == "projects/demo/topics/gmail"
 
 
 def test_the_app_starts_and_stops_while_gmail_is_down(
