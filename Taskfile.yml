@@ -60,7 +60,7 @@ tasks:
   test:e2e:
     desc: Run the image against a fake Google
     deps: [image:build]
-    cmd: uv run pytest tests/e2e
+    cmd: uv run pytest tests/e2e --numprocesses=4
 
   audit:
     desc: Check the locked dependencies for known vulnerabilities
