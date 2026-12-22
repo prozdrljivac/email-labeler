@@ -24,7 +24,7 @@ def test_a1_matching_mail_is_labeled_and_archived(service: Service, google: Goog
 
 def test_a2_a_short_gmail_failure_is_retried(service: Service, google: Google) -> None:
     google.receive("m1")
-    google.control("fail", path="/messages/m1", status=503, times=1)
+    google.control("fail", path="/messages/m1", status=503, times=2)
 
     assert service.notify() == 204
 
@@ -73,7 +73,19 @@ def test_a5_an_expired_position_rescans_the_inbox(service: Service, google: Goog
     )
 
 
-def test_a6_a7_a8_unwanted_pushes_do_nothing(service: Service, google: Google) -> None:
+def test_a6_the_position_survives_a_restart(start_service: StartService, google: Google) -> None:
+    with start_service() as service:
+        assert service.notify() == 204
+
+    # A first run would only look back one day.
+    google.receive("m1", days_old=2)
+    with start_service() as service:
+        assert service.notify() == 204
+
+    assert "News" in google.labels_of("m1")
+
+
+def test_a7_a8_unwanted_pushes_do_nothing(service: Service, google: Google) -> None:
     google.receive("m1")
     before = google.calls()
 
@@ -128,6 +140,19 @@ def test_errors_are_attributed_to_our_code_and_release(service: Service, google:
     frames = event["threads"]["values"][0]["stacktrace"]["frames"]
     assert "email_labeler.processor" in {frame["module"] for frame in frames if frame["in_app"]}
     assert event["release"] == "e2e"
+
+
+def test_a13_a_failed_watch_renewal_is_reported(
+    start_service: StartService, google: Google
+) -> None:
+    google.control("fail", path="/watch", status=400, times=1)
+
+    with start_service() as service:
+        wait_until(lambda: '"status":"error"' in google.sentry(), service.container)
+        report = service.http.get("/health")
+
+    assert report.status_code == 503
+    assert report.json()["checks"]["watch"]["status"] == "unhealthy"
 
 
 def test_a14_nothing_personal_leaves_the_service(service: Service, google: Google) -> None:

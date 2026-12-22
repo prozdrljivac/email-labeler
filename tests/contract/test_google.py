@@ -81,7 +81,11 @@ class CheckedGmail:
             if known[parameter].get("format") == "uint32":
                 assert int(value) >= 0
         if request.content:
-            check(json.loads(request.content), method["request"], self._schemas, name)
+            body = json.loads(request.content)
+            check(body, method["request"], self._schemas, name)
+            for field, schema in self._schemas[method["request"]["$ref"]]["properties"].items():
+                if name in schema.get("annotations", {}).get("required", ()):
+                    assert field in body, f"{name} needs {field}"
         if response.is_success:
             check(response.json(), method["response"], self._schemas, name)
         return response
