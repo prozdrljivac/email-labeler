@@ -104,7 +104,8 @@ class FakeGmail:
             case "GET", ["history"]:
                 return self._history(params)
             case "GET", ["messages"]:
-                self.queries.append(params["q"])
+                if "pageToken" not in params:
+                    self.queries.append(params["q"])
                 return _page("messages", self._search(params["q"]), params)
             case "GET", ["messages", message_id] if message_id in self.messages:
                 return self._message(message_id, request.url.params)

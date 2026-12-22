@@ -36,7 +36,7 @@ def create_app(settings: Settings, transport: httpx2.AsyncBaseTransport | None =
                     audience=settings.pubsub_audience,
                     service_account=settings.pubsub_service_account_email,
                 )
-                processor = MailProcessor(gmail, rules, store)
+                processor = MailProcessor(gmail, rules, store, rescan_days=settings.rescan_days)
                 yield {"webhook": Webhook(verifier, processor, settings.gmail_user_email)}
 
     app = FastAPI(

@@ -8,29 +8,50 @@ from email_labeler.state import StateStore
 
 logger = logging.getLogger(__name__)
 
+# Covers the switch from another instance, or a lost database.
+FIRST_START_DAYS = 1
+
 
 class MailProcessor:
     """Applies the rules to all mail that arrived since the stored history position."""
 
-    def __init__(self, gmail: GmailClient, rules: RuleBook, store: StateStore) -> None:
+    def __init__(
+        self, gmail: GmailClient, rules: RuleBook, store: StateStore, *, rescan_days: int
+    ) -> None:
         self._gmail = gmail
         self._rules = rules
         self._store = store
+        self._rescan_days = rescan_days
         self._lock = asyncio.Lock()
 
     async def process_new_mail(self) -> None:
         async with self._lock:
             position = self._store.load().history_position
             if position is None:
-                self._store.save_position((await self._gmail.profile()).history_id)
+                await self._rescan(FIRST_START_DAYS, "there is no stored position")
                 return
+            try:
+                mail = await self._gmail.new_mail(position)
+            except NotFoundError:
+                await self._rescan(self._rescan_days, "Gmail no longer has the stored position")
+                return
+            await self._finish(mail.message_ids, mail.history_id)
 
-            mail = await self._gmail.new_mail(position)
-            rules = self._rules.current()
-            for message_id in mail.message_ids:
-                await self._organize(message_id, rules)
-            # Saved last: a failure above leaves the position, so the batch runs again.
-            self._store.save_processed(mail.history_id, datetime.now(UTC))
+    async def _rescan(self, days: int, reason: str) -> None:
+        # Read before the search, so mail that arrives during the rescan is processed next.
+        position = (await self._gmail.profile()).history_id
+        message_ids = await self._gmail.search(f"in:inbox newer_than:{days}d")
+        await self._finish(message_ids, position)
+        logger.warning(
+            "Rescanned %d inbox messages from the last %d days: %s", len(message_ids), days, reason
+        )
+
+    async def _finish(self, message_ids: list[str], position: int) -> None:
+        rules = self._rules.current()
+        for message_id in message_ids:
+            await self._organize(message_id, rules)
+        # Saved last: a failure above leaves the position, so the batch runs again.
+        self._store.save_processed(position, datetime.now(UTC))
 
     async def _organize(self, message_id: str, rules: RuleSet) -> None:
         try:
