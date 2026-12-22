@@ -50,10 +50,13 @@ def test_unknown_key_in_the_rules_stops_startup(
     serve.assert_not_called()
 
 
+@pytest.mark.parametrize(
+    "dsn", ["https://secret-key", "https://key@host:secret-key/1", "https://secret-key@[host/1"]
+)
 def test_a_malformed_sentry_dsn_stops_startup_without_showing_it(
-    serve: Mock, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    serve: Mock, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, dsn: str
 ) -> None:
-    monkeypatch.setenv("SENTRY_DSN", "https://secret-key")
+    monkeypatch.setenv("SENTRY_DSN", dsn)
 
     assert_startup_fails(caplog, "SENTRY_DSN")
     assert "secret-key" not in caplog.text

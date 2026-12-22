@@ -37,6 +37,7 @@ def configure_sentry(dsn: str) -> None:
         in_app_include=["email_labeler"],
         integrations=[LoggingIntegration(level=None, event_level=logging.ERROR)],
         max_request_body_size="never",
+        trace_propagation_targets=[],  # Google has no use for our trace headers.
         data_collection={
             "user_info": False,
             "cookies": {"mode": "off"},
