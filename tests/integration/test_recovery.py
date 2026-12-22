@@ -109,6 +109,25 @@ def test_mail_that_arrives_during_a_rescan_is_processed_next(
     assert "News" in gmail.labels_of("meanwhile")
 
 
+def test_mail_that_arrives_right_after_the_search_is_processed_next(
+    expired: TestClient, gmail: FakeGmail, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    search = GmailClient.search
+
+    async def search_then_receive(client: GmailClient, query: str) -> list[str]:
+        found = await search(client, query)
+        gmail.receive("meanwhile", "a@news.com")
+        return found
+
+    monkeypatch.setattr(GmailClient, "search", search_then_receive)
+    notify(expired)
+    assert "News" not in gmail.labels_of("meanwhile")
+
+    notify(expired)
+
+    assert "News" in gmail.labels_of("meanwhile")
+
+
 def test_the_first_start_rescans_one_day(
     start_app: StartApp, gmail: FakeGmail, database: Path
 ) -> None:
