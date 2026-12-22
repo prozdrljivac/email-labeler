@@ -4,7 +4,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Self
 
+# EXTRA makes the last write survive a power loss, not only a crash.
 _SCHEMA = """
+PRAGMA synchronous = EXTRA;
 CREATE TABLE IF NOT EXISTS state (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     history_position INTEGER,
@@ -29,12 +31,15 @@ class State:
 
 
 class StateStore:
-    """What the service remembers across restarts, in a one-row SQLite table."""
+    """What the service remembers across restarts, in a one-row SQLite table.
+
+    Only the thread that creates the store can use it.
+    """
 
     def __init__(self, path: Path) -> None:
         self._path = path
         try:
-            self._connection = sqlite3.connect(path, autocommit=True)
+            self._connection = sqlite3.connect(path, timeout=1, autocommit=True)
         except sqlite3.Error as error:
             raise StateError(f"cannot open {path}: {error}") from error
         try:
