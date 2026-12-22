@@ -1,0 +1,244 @@
+import logging
+import sqlite3
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+from pathlib import Path
+
+import httpx2
+import pytest
+from fastapi.testclient import TestClient
+
+from email_labeler.state import StateStore
+from tests.fake_gmail import FakeGmail
+from tests.fake_google import FakeGoogle, SigningKey, notification, push
+from tests.integration.conftest import StartApp
+
+RULES = """
+rules:
+  - match: {from: "@news.com"}
+    actions: [{type: label, label: News}, {type: archive}]
+  - match: {from: "daily"}
+    actions: [{type: label, label: News}, {type: label, label: Daily}]
+"""
+
+
+@pytest.fixture(autouse=True)
+def rules(rules_file: Path) -> None:
+    rules_file.write_text(RULES)
+
+
+def position(database: Path) -> int | None:
+    with StateStore(database) as store:
+        return store.load().history_position
+
+
+def notify(client: TestClient) -> int:
+    return client.post("/webhook", json=notification()).status_code
+
+
+def test_matching_mail_is_labeled_and_archived(
+    app: TestClient, gmail: FakeGmail, database: Path
+) -> None:
+    gmail.receive("m1", "Someone <a@news.com>")
+    gmail.receive("m2", "Friend <friend@example.com>")
+
+    assert notify(app) == 204
+
+    assert gmail.labels_of("m1") == {"UNREAD", "News"}
+    assert gmail.labels_of("m2") == {"UNREAD", "INBOX"}
+    assert position(database) == 102
+
+
+def test_every_matching_rule_applies_in_one_change(app: TestClient, gmail: FakeGmail) -> None:
+    gmail.receive("m1", "Daily <a@news.com>")
+
+    assert notify(app) == 204
+
+    assert gmail.labels_of("m1") == {"UNREAD", "News", "Daily"}
+    assert gmail.count("POST /messages/m1/modify") == 1
+
+
+def test_the_notification_caused_by_organizing_changes_nothing(
+    app: TestClient, gmail: FakeGmail, database: Path
+) -> None:
+    gmail.receive("m1", "a@news.com")
+    notify(app)
+
+    assert notify(app) == 204
+
+    assert gmail.count("POST /messages/m1/modify") == 1
+    assert position(database) == gmail.history_id
+
+
+def test_a_passing_outage_is_absorbed(app: TestClient, gmail: FakeGmail) -> None:
+    gmail.receive("m1", "a@news.com")
+    gmail.fail("/history", 503, 503)
+
+    assert notify(app) == 204
+
+    assert gmail.labels_of("m1") == {"UNREAD", "News"}
+
+
+@pytest.mark.parametrize("path", ["/history", "/messages/m2", "/messages/m2/modify", "/labels"])
+def test_a_lasting_outage_is_retried_without_losing_mail(
+    app: TestClient, gmail: FakeGmail, database: Path, path: str
+) -> None:
+    gmail.receive("m1", "a@example.com")
+    gmail.receive("m2", "a@news.com")
+    gmail.fail(path, 503, 503, 503)
+
+    assert notify(app) == 503
+    assert position(database) == 100
+
+    assert notify(app) == 204
+    assert gmail.labels_of("m2") == {"UNREAD", "News"}
+    assert position(database) == 102
+
+
+def test_simultaneous_notifications_run_one_after_the_other(
+    app: TestClient, gmail: FakeGmail, database: Path
+) -> None:
+    for number in range(3):
+        gmail.receive(f"m{number}", "a@news.com")
+
+    with ThreadPoolExecutor() as pool:
+        statuses = list(pool.map(lambda _: notify(app), range(4)))
+
+    assert statuses == [204] * 4
+    for number in range(3):
+        assert gmail.count(f"POST /messages/m{number}/modify") == 1
+    assert position(database) == gmail.history_id
+
+
+def test_mail_that_arrives_while_the_service_is_down_is_processed(
+    start_app: StartApp, gmail: FakeGmail
+) -> None:
+    with start_app() as client:
+        assert notify(client) == 204
+    gmail.receive("m1", "a@news.com")
+
+    with start_app() as client:
+        assert notify(client) == 204
+
+    assert gmail.labels_of("m1") == {"UNREAD", "News"}
+
+
+@pytest.mark.parametrize(
+    "claims",
+    [{"aud": "https://other.example.com"}, {"email": "other@example.com"}, {"exp": 1}],
+)
+def test_an_unauthenticated_push_reaches_neither_the_mailbox_nor_the_parser(
+    app: TestClient,
+    gmail: FakeGmail,
+    key: SigningKey,
+    claims: dict[str, object],
+) -> None:
+    before = len(gmail.calls)
+
+    response = app.post(
+        "/webhook",
+        content=b"not json",
+        headers={"Authorization": f"Bearer {key.token(**claims)}"},
+    )
+
+    assert response.status_code == 401
+    assert len(gmail.calls) == before
+
+
+def test_a_push_waits_while_certificates_are_unavailable(
+    start_app: StartApp, google: FakeGoogle
+) -> None:
+    google.certificate_failures.append(503)
+
+    with start_app() as client:
+        assert notify(client) == 503
+        assert notify(client) == 204
+
+
+@pytest.mark.parametrize(
+    "body", [push("not json"), {}, notification(email="someone-else@example.com")]
+)
+def test_a_push_that_can_never_work_is_not_retried(
+    app: TestClient, gmail: FakeGmail, caplog: pytest.LogCaptureFixture, body: object
+) -> None:
+    before = len(gmail.calls)
+
+    assert app.post("/webhook", json=body).status_code == 204
+
+    assert len(gmail.calls) == before
+    assert [record.levelno for record in caplog.records if "ignored" in record.message] == [
+        logging.WARNING
+    ]
+
+
+def test_the_mailbox_address_is_compared_in_any_case(app: TestClient, gmail: FakeGmail) -> None:
+    gmail.receive("m1", "a@news.com")
+
+    app.post("/webhook", json=notification(email="Owner@Example.com"))
+
+    assert "News" in gmail.labels_of("m1")
+
+
+def test_revoked_credentials_are_reported_with_the_way_out(
+    app: TestClient, gmail: FakeGmail, database: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    gmail.credentials["refresh_token"] = "another"
+    gmail.access_token = "revoked"
+
+    assert notify(app) == 503
+
+    assert "re-mint GMAIL_REFRESH_TOKEN" in caplog.text
+    assert position(database) == 100
+
+
+def test_a_broken_rules_edit_keeps_the_last_good_rules(
+    app: TestClient, gmail: FakeGmail, rules_file: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    rules_file.write_text(RULES.replace("match:", "Match:"))
+    gmail.receive("m1", "a@news.com")
+
+    assert notify(app) == 204
+
+    assert "News" in gmail.labels_of("m1")
+    assert "Match: Extra inputs are not permitted" in caplog.text
+
+
+@pytest.mark.parametrize(("path", "status"), [("/messages/m1", 404), ("/m1/modify", 400)])
+def test_one_message_that_cannot_be_organized_does_not_block_the_rest(
+    app: TestClient, gmail: FakeGmail, database: Path, path: str, status: int
+) -> None:
+    gmail.receive("m1", "a@news.com")
+    gmail.receive("m2", "a@news.com")
+    gmail.fail(path, status)
+
+    assert notify(app) == 204
+
+    assert "INBOX" in gmail.labels_of("m1")
+    assert gmail.labels_of("m2") == {"UNREAD", "News"}
+    assert position(database) == 102
+
+
+def test_an_unusable_database_is_retried(
+    app: TestClient, gmail: FakeGmail, database: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    with closing(sqlite3.connect(database, autocommit=True)) as connection:
+        connection.execute("ALTER TABLE state RENAME TO broken")
+
+    assert notify(app) == 503
+    assert "Processing stopped" in caplog.text
+
+
+def test_logs_do_not_contain_addresses_or_subjects(
+    app: TestClient, gmail: FakeGmail, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    gmail.receive("m1", "Friend <friend@news.com>")
+    gmail.receive("m2", "Friend <friend@news.com>")
+    gmail.fail("/m2/modify", 400)
+    gmail.fail("/history", httpx2.ReadError("friend@news.com"))
+
+    notify(app)
+
+    assert "Message m1: label (rule 0)" in caplog.text
+    for secret in ("friend", "Secret plans", "owner@", "client-secret", "refresh-token", "access-"):
+        assert secret not in caplog.text
