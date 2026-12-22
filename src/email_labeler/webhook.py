@@ -1,5 +1,4 @@
 import logging
-from dataclasses import dataclass
 
 from fastapi import Request, Response
 
@@ -21,25 +20,32 @@ UNAUTHORIZED = 401
 RETRY_LATER = 503
 
 
-@dataclass(frozen=True)
 class Webhook:
     """Receives Pub/Sub pushes. Pub/Sub sends a push again unless the answer is a success."""
 
-    verifier: TokenVerifier
-    processor: MailProcessor
-    mailbox: str
+    def __init__(self, verifier: TokenVerifier, processor: MailProcessor, mailbox: str) -> None:
+        self._verifier = verifier
+        self._processor = processor
+        self._mailbox = mailbox
+        self.failures = 0
+        self.last_error = ""
 
     async def receive(self, request: Request) -> Response:
-        return Response(status_code=await self._handle(request))
+        try:
+            return Response(status_code=await self._handle(request))
+        except Exception as error:
+            self._count(error)
+            raise
 
     async def _handle(self, request: Request) -> int:
         try:
-            await self.verifier.verify(request.headers.get("Authorization"))
+            await self._verifier.verify(request.headers.get("Authorization"))
         except InvalidTokenError as error:
             logger.warning("Push refused: %s", error)
             return UNAUTHORIZED
         except CertificatesUnavailableError as error:
             logger.error("Google's certificates are unavailable: %s", error)
+            self._count(error)
             return RETRY_LATER
 
         try:
@@ -47,16 +53,23 @@ class Webhook:
         except InvalidNotificationError as error:
             logger.warning("Notification ignored: %s", error)
             return DONE
-        if notification.email.casefold() != self.mailbox.casefold():
+        if notification.email.casefold() != self._mailbox.casefold():
             logger.warning("Notification ignored: it is for another mailbox")
             return DONE
 
         try:
-            await self.processor.process_new_mail()
+            await self._processor.process_new_mail()
         except CredentialsRejectedError as error:
             logger.error("Google rejected the credentials, re-mint GMAIL_REFRESH_TOKEN: %s", error)
+            self._count(error)
             return RETRY_LATER
         except (GmailError, StateError) as error:
             logger.error("Processing stopped and will be retried: %s", error)
+            self._count(error)
             return RETRY_LATER
+        self.failures = 0
         return DONE
+
+    def _count(self, error: Exception) -> None:
+        self.failures += 1
+        self.last_error = type(error).__name__
