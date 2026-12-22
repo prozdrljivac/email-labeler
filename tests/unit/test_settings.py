@@ -3,25 +3,9 @@ from pathlib import Path
 import pytest
 
 from email_labeler.settings import SettingsError, load_settings
+from tests.unit.conftest import ENVIRONMENT, OPTIONAL
 
-REQUIRED = {
-    "GMAIL_CLIENT_ID": "client-id",
-    "GMAIL_CLIENT_SECRET": "client-secret",
-    "GMAIL_REFRESH_TOKEN": "refresh-token",
-    "GMAIL_USER_EMAIL": "owner@example.com",
-    "PUBSUB_TOPIC_NAME": "projects/demo/topics/gmail",
-    "PUBSUB_SERVICE_ACCOUNT_EMAIL": "push@demo.iam.gserviceaccount.com",
-    "PUBSUB_AUDIENCE": "https://labeler.example.com/webhook",
-}
-OPTIONAL = ("SENTRY_DSN", "RULES_PATH", "DATABASE_PATH", "RESCAN_DAYS")
-
-
-@pytest.fixture(autouse=True)
-def environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in OPTIONAL:
-        monkeypatch.delenv(name, raising=False)
-    for name, value in REQUIRED.items():
-        monkeypatch.setenv(name, value)
+pytestmark = pytest.mark.usefixtures("environment")
 
 
 def test_reads_required_values_and_applies_defaults() -> None:
@@ -49,7 +33,7 @@ def test_reads_optional_values(monkeypatch: pytest.MonkeyPatch) -> None:
     assert settings.sentry_dsn is not None
 
 
-@pytest.mark.parametrize("name", REQUIRED)
+@pytest.mark.parametrize("name", ENVIRONMENT)
 @pytest.mark.parametrize("value", [None, "", "   "])
 def test_missing_or_blank_required_value_is_named(
     monkeypatch: pytest.MonkeyPatch, name: str, value: str | None
