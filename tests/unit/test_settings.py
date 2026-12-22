@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 
 from email_labeler.settings import SettingsError, load_settings
-from tests.unit.conftest import ENVIRONMENT, OPTIONAL
+from tests.conftest import ENVIRONMENT, OPTIONAL
 
 pytestmark = pytest.mark.usefixtures("environment")
 

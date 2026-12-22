@@ -33,8 +33,16 @@ tasks:
     cmd: uv run mypy
 
   test:unit:
-    desc: Run the unit tests and enforce coverage
-    cmd: uv run pytest tests/unit --cov --cov-report=term-missing
+    desc: Run the unit tests
+    cmd: uv run pytest tests/unit
+
+  test:integration:
+    desc: Run the app against a fake Google
+    cmd: uv run pytest tests/integration
+
+  test:coverage:
+    desc: Run the unit and integration tests and enforce coverage
+    cmd: uv run pytest tests/unit tests/integration --cov --cov-report=term-missing
 
   audit:
     desc: Check the locked dependencies for known vulnerabilities
@@ -46,4 +54,4 @@ tasks:
       - task: lint
       - task: format:check
       - task: typecheck
-      - task: test:unit
+      - task: test:coverage

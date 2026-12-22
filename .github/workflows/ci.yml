@@ -74,7 +74,31 @@ jobs:
       - *uv
       - *install
       - name: Pytest
-        run: uv run pytest tests/unit --cov --cov-report=term-missing
+        run: uv run pytest tests/unit
+
+  integration-tests:
+    name: Integration tests
+    runs-on: *runner
+    timeout-minutes: 5
+    permissions: *read
+    steps:
+      - *checkout
+      - *uv
+      - *install
+      - name: Pytest
+        run: uv run pytest tests/integration
+
+  coverage:
+    name: Coverage
+    runs-on: *runner
+    timeout-minutes: 5
+    permissions: *read
+    steps:
+      - *checkout
+      - *uv
+      - *install
+      - name: Pytest
+        run: uv run pytest tests/unit tests/integration --cov --cov-report=term-missing
 
   security:
     name: Security audit
