@@ -13,3 +13,13 @@ PRODUCT.md
 .idea/
 .vscode/
 .DS_Store
+
+# Python
+.venv/
+__pycache__/
+.coverage
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+*.db
+dist/
