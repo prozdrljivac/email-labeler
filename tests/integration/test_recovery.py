@@ -5,6 +5,7 @@ import httpx2
 import pytest
 from fastapi.testclient import TestClient
 
+from email_labeler.gmail import GmailClient
 from tests.fake_gmail import FakeGmail
 from tests.fake_google import notification
 from tests.integration.conftest import StartApp, load, wait_until
@@ -168,6 +169,25 @@ def test_mail_since_the_first_watch_is_processed_when_the_first_run_is_late(
         assert "News" in gmail.labels_of(name)
     assert gmail.count("GET /messages/m2") == 1
     assert load(database).last_processed_at is not None
+
+
+def test_mail_that_arrives_during_the_first_run_is_processed_next(
+    start_app: StartApp, gmail: FakeGmail, database: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    search = GmailClient.search
+
+    async def receive_then_search(client: GmailClient, query: str) -> list[str]:
+        gmail.receive("meanwhile", "a@news.com")
+        gmail.messages["meanwhile"]["labels"].remove("INBOX")
+        return await search(client, query)
+
+    monkeypatch.setattr(GmailClient, "search", receive_then_search)
+    with start_app() as client:
+        wait_until(lambda: load(database).watch_expires_at is not None)
+        assert notify(client) == 204
+        assert notify(client) == 204
+
+    assert "News" in gmail.labels_of("meanwhile")
 
 
 def test_a_first_run_after_the_watch_position_expired_rescans_the_full_period(
