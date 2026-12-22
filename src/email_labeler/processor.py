@@ -23,19 +23,30 @@ class MailProcessor:
         self._store = store
         self._rescan_days = rescan_days
         self._lock = asyncio.Lock()
+        self.failures = 0
+        self.last_error = ""
 
     async def process_new_mail(self) -> None:
         async with self._lock:
-            position = self._store.load().history_position
-            if position is None:
-                await self._rescan(FIRST_START_DAYS, "there is no stored position")
-                return
             try:
-                mail = await self._gmail.new_mail(position)
-            except NotFoundError:
-                await self._rescan(self._rescan_days, "Gmail no longer has the stored position")
-                return
-            await self._finish(mail.message_ids, mail.history_id)
+                await self._process()
+            except Exception as error:
+                self.failures += 1
+                self.last_error = type(error).__name__
+                raise
+            self.failures = 0
+
+    async def _process(self) -> None:
+        position = self._store.load().history_position
+        if position is None:
+            await self._rescan(FIRST_START_DAYS, "there is no stored position")
+            return
+        try:
+            mail = await self._gmail.new_mail(position)
+        except NotFoundError:
+            await self._rescan(self._rescan_days, "Gmail no longer has the stored position")
+            return
+        await self._finish(mail.message_ids, mail.history_id)
 
     async def _rescan(self, days: int, reason: str) -> None:
         # Read before the search, so mail that arrives during the rescan is processed next.

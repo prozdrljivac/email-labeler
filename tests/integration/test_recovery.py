@@ -5,19 +5,13 @@ import httpx2
 import pytest
 from fastapi.testclient import TestClient
 
-from email_labeler.state import StateStore
 from tests.fake_gmail import FakeGmail
 from tests.fake_google import notification
-from tests.integration.conftest import StartApp
+from tests.integration.conftest import StartApp, load
 
 
 def notify(client: TestClient) -> int:
     return client.post("/webhook", json=notification()).status_code
-
-
-def position(database: Path) -> int | None:
-    with StateStore(database) as store:
-        return store.load().history_position
 
 
 @pytest.fixture
@@ -43,7 +37,7 @@ def test_an_expired_position_rescans_the_inbox(
 
     organized = {name for name in gmail.messages if "News" in gmail.labels_of(name)}
     assert organized == {"six days", "today"}
-    assert position(database) == 105
+    assert load(database).history_position == 105
     (warning,) = [r for r in caplog.records if r.levelno == logging.WARNING]
     assert "Rescanned 3 inbox messages from the last 7 days" in warning.getMessage()
 
@@ -78,7 +72,7 @@ def test_an_interrupted_rescan_starts_over(
     gmail.fail(path, 503, 503, 503)
 
     assert notify(expired) == 503
-    assert position(database) == 100
+    assert load(database).history_position == 100
 
     assert notify(expired) == 204
     assert "News" in gmail.labels_of("today")
@@ -113,7 +107,7 @@ def test_the_first_start_rescans_one_day(
 
     assert "News" not in gmail.labels_of("two days")
     assert "News" in gmail.labels_of("today")
-    assert position(database) == 102
+    assert load(database).history_position == 102
 
 
 def test_an_interrupted_first_rescan_starts_over(
@@ -124,7 +118,7 @@ def test_an_interrupted_first_rescan_starts_over(
 
     with start_app() as client:
         assert notify(client) == 503
-        assert position(database) is None
+        assert load(database).history_position is None
         assert notify(client) == 204
 
     assert "News" in gmail.labels_of("today")

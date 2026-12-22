@@ -30,7 +30,15 @@ Run `task --list` to see every task. `task run` starts the service with the vari
 
 Gmail keeps its change history for about a week. When the stored position is too old, the service goes through the inbox mail of the last `RESCAN_DAYS` days instead. On the first start, without a position, it goes through the last day.
 
-A message that Gmail refuses to change is logged and skipped, so it cannot block the rest. `GET /health/live` answers `200` while the process runs.
+A message that Gmail refuses to change is logged and skipped, so it cannot block the rest.
+
+The Gmail watch is renewed at startup and every day, or every 15 minutes while that fails.
+
+| Route | Purpose |
+| --- | --- |
+| `GET /health/live` | The process runs |
+| `GET /health/ready` | The database can be used; `503` if not |
+| `GET /health` | Checks Gmail, the watch and recent processing; `503` if one is unhealthy. For monitoring, not for restarts |
 
 ## Configuration
 
