@@ -4,7 +4,7 @@ A single-user, self-hosted service that labels and archives incoming Gmail accor
 
 Gmail announces mailbox changes through Google Cloud Pub/Sub, Pub/Sub calls this service, and the service applies the matching rules through the Gmail API.
 
-> The service is being rebuilt. The approved design is the "Spec: Email Labeler v1 (rebuild)" document in the [Linear project](https://linear.app/huginn-and-muninn/project/email-labler-590507632b34).
+> The service is being rebuilt. The approved design is the "Spec: Email Labeler v1 (rebuild)" document in the [Linear project](https://linear.app/huginn-and-muninn/project/emaillabeler-590507632b34).
 
 ## Development
 

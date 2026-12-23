@@ -5,8 +5,8 @@ description: Decides where Email Labeler documentation lives and how to write it
 
 # Project documentation: repo vs. Linear
 
-Email Labeler keeps **code-coupled** documentation and **setup guides for the services the app uses** in the repository. Everything else lives as documents in the Linear project **email-labler** (`P-HUG-4`, team **Huginn & Muninn / HUG**):
-https://linear.app/huginn-and-muninn/project/email-labler-590507632b34
+Email Labeler keeps **code-coupled** documentation and **setup guides for the services the app uses** in the repository. Everything else lives as documents in the Linear project **EmailLabeler** (`P-HUG-4`, team **Huginn & Muninn / HUG**):
+https://linear.app/huginn-and-muninn/project/emaillabeler-590507632b34
 
 ## Decide where a doc goes
 
