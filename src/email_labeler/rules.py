@@ -1,11 +1,19 @@
 import logging
 import re
 from collections.abc import Hashable
+from email.utils import parseaddr
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    ValidationError,
+    model_validator,
+)
 from pydantic_core import ErrorDetails
 
 logger = logging.getLogger(__name__)
@@ -37,7 +45,27 @@ type Action = LabelAction | ArchiveAction
 
 class Match(_Strict):
     # Not trimmed: "Ann " must not start matching "Annette".
-    sender: str = Field(alias="from", pattern=r"\S")
+    sender: str | None = Field(default=None, alias="from", pattern=r"\S")
+    address: str | None = Field(default=None, pattern=r"^[^@\s]*@[^@\s]+$")
+
+    @model_validator(mode="after")
+    def _has_a_condition(self) -> Self:
+        if self.sender is None and self.address is None:
+            raise ValueError("needs from or address")
+        return self
+
+    def accepts(self, sender: str) -> bool:
+        if self.sender is not None and self.sender.casefold() not in sender.casefold():
+            return False
+        return self.address is None or _has_address(sender, self.address)
+
+
+def _has_address(sender: str, wanted: str) -> bool:
+    # Empty when the line is ambiguous, so a doubtful sender never matches.
+    address = parseaddr(sender)[1].lower()
+    # Not casefolded: that would make straße.de and strasse.de the same domain.
+    wanted = wanted.lower()
+    return address.endswith(wanted) if wanted.startswith("@") else address == wanted
 
 
 class Rule(_Strict):
@@ -47,9 +75,6 @@ class Rule(_Strict):
         Field(min_length=1),
     ]
 
-    def matches(self, sender: str) -> bool:
-        return self.match.sender.casefold() in sender.casefold()
-
 
 class RuleSet(_Strict):
     rules: Annotated[list[Rule], Field(min_length=1)]
@@ -58,7 +83,7 @@ class RuleSet(_Strict):
         """Map each distinct action to the index of the first rule that asks for it."""
         actions: dict[Action, int] = {}
         for index, rule in enumerate(self.rules):
-            if rule.matches(sender):
+            if rule.match.accepts(sender):
                 for action in rule.actions:
                     actions.setdefault(action, index)
         return actions

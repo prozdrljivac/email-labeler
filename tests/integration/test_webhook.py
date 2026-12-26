@@ -46,6 +46,21 @@ def test_matching_mail_is_labeled_and_archived(
     assert state.last_processed_at is not None
 
 
+def test_a_false_display_name_does_not_get_the_label_of_an_address(
+    app: TestClient, gmail: FakeGmail, rules_file: Path
+) -> None:
+    rules_file.write_text(
+        'rules:\n  - match: {address: "@bank.com"}\n    actions: [{type: label, label: Bank}]\n'
+    )
+    gmail.receive("m1", '"info@bank.com" <other@bad.com>')
+    gmail.receive("m2", "Bank <info@bank.com>")
+
+    assert notify(app) == 204
+
+    assert gmail.labels_of("m1") == {"UNREAD", "INBOX"}
+    assert gmail.labels_of("m2") == {"UNREAD", "INBOX", "Bank"}
+
+
 def test_every_matching_rule_applies_in_one_change(app: TestClient, gmail: FakeGmail) -> None:
     gmail.receive("m1", "Daily <a@news.com>")
 
