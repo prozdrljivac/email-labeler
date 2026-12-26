@@ -46,6 +46,50 @@ def test_sender_is_matched_as_a_case_insensitive_substring(
     assert bool(RuleBook(path).current().actions_for(sender)) is matches
 
 
+@pytest.mark.parametrize(
+    ("address", "sender", "matches"),
+    [
+        ("@bank.com", "Bank <INFO@Bank.com>", True),
+        ("@BANK.com", "info@bank.com", True),
+        ("info@bank.com", "Bank <Info@bank.com>", True),
+        ("@bank.com", '"Lee, Ann" <ann@bank.com>', True),
+        ("@bank.com", '"info@bank.com" <other@bad.com>', False),
+        ("@bank.com", "other@bad.com (info@bank.com)", False),
+        ("@bank.com", '"info@bank.com"@bad.com', False),
+        ("@bank.com", "Bank <info@bank.com.bad.com>", False),
+        ("@bank.com", "Bank <info@mail.bank.com>", False),
+        ("@bank.com", "Bank <info@mybank.com>", False),
+        ("info@bank.com", "Bank <myinfo@bank.com>", False),
+        ("@strasse.de", "Bank <info@straße.de>", False),
+        ("@bank.com", "a@bank.com, b@bad.com", False),
+        ("@bank.com", "b@bad.com, a@bank.com", False),
+        ("@bank.com", "<b@bad.com> <a@bank.com>", False),
+        ("@bank.com", "info@bank.com <info@bank.com>", False),
+        ("@bank.com", "", False),
+    ],
+)
+def test_address_matches_only_the_exact_address_or_domain(
+    path: Path, address: str, sender: str, matches: bool
+) -> None:
+    write(path, f'  - match: {{address: "{address}"}}\n    actions: [{LABEL_NEWS}]\n')
+
+    assert bool(RuleBook(path).current().actions_for(sender)) is matches
+
+
+@pytest.mark.parametrize(
+    ("sender", "matches"),
+    [
+        ("Ann Lee <ann@bank.com>", True),
+        ("Bob <bob@bank.com>", False),
+        ("Ann Lee <ann@bad.com>", False),
+    ],
+)
+def test_from_and_address_must_both_match(path: Path, sender: str, matches: bool) -> None:
+    write(path, f'  - match: {{from: Ann, address: "@bank.com"}}\n    actions: [{LABEL_NEWS}]\n')
+
+    assert bool(RuleBook(path).current().actions_for(sender)) is matches
+
+
 def test_every_matching_rule_contributes_its_actions_in_file_order(path: Path) -> None:
     write(
         path,
@@ -82,7 +126,9 @@ def test_an_action_requested_by_two_rules_is_returned_once(path: Path) -> None:
         ("rules:\n  - Match: {from: x}\n    actions: [{type: archive}]\n", "rules.0.Match"),
         ("rules:\n  - match: {From: x}\n    actions: [{type: archive}]\n", "rules.0.match.From"),
         ("rules:\n  - match: {subject: x}\n    actions: [{type: archive}]\n", "match.subject"),
-        ("rules:\n  - match: {}\n    actions: [{type: archive}]\n", "rules.0.match.from"),
+        ("rules:\n  - match: {}\n    actions: [{type: archive}]\n", "rules.0.match: "),
+        ("rules:\n  - match: {address: a.com}\n    actions: [{type: archive}]\n", "match.address"),
+        ("rules:\n  - match: {address: '@'}\n    actions: [{type: archive}]\n", "match.address"),
         ("rules:\n  - actions: [{type: archive}]\n", "rules.0.match"),
         ('rules:\n  - match: {from: " "}\n    actions: [{type: archive}]\n', "rules.0.match.from"),
         ("rules:\n  - match: {from: x}\n", "rules.0.actions"),
@@ -149,6 +195,7 @@ def test_a_file_that_is_not_text_is_rejected(path: Path) -> None:
         "rules:\n  - Match: {from: friend@example.com}\n    actions: [{type: archive}]\n",
         'rules:\n  - match: {from: "friend@example.com}\n',
         "rules:\n  - match: {friend@example.com: x}\n    actions: [{type: archive}]\n",
+        "rules:\n  - match: {address: friend@example@com}\n    actions: [{type: archive}]\n",
         "rules:\n" + rule("x", "{type: friend@example.com}"),
         "rules:\n  - match: {from: *friend@example.com}\n",
         "rules:\n  - match: {from: &friend a, from: !friend@example.com b}\n",

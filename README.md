@@ -79,9 +79,17 @@ rules:
       - type: label
         label: Newsletters
       - type: archive
+  - match:
+      address: "@bank.com"
+    actions:
+      - type: label
+        label: Bank
 ```
 
-- `from` matches any part of the sender, ignoring case, for example `Weekly <hi@newsletter.com>`.
+- `from` matches any part of the sender, ignoring case, for example `Weekly <hi@newsletter.com>`. This includes the display name, which anyone can choose.
+- `address` matches only the real address, ignoring case: `info@bank.com` for one address, `@bank.com` for a whole domain. A subdomain needs its own rule. Use it for labels you trust.
+- A rule needs `from`, `address` or both. With both, both must match.
+- `address` never matches a sender without exactly one readable address, for example `info@bank.com <info@bank.com>` without quotes around the name. It does not detect a forged address; that is left to Gmail.
 - Every matching rule applies, in file order. An action that several rules ask for runs once.
 - `label` creates the label when it does not exist. `archive` removes the email from the inbox.
 - Edits apply to the next notification without a restart.
